@@ -86,7 +86,7 @@ export function saveCurrentCalibrationSettings() {
   });
 
   const snapshot = {
-    version: 'v10.2',
+    version: 'v10.3',
     savedAt: new Date().toLocaleString('zh-HK'),
     calibration: savedCalib,
     stepSource: { ...(cal.stepSource || { 1: 'default', 2: 'default', 3: 'default', 4: 'default', 5: 'default' }) },
@@ -114,7 +114,9 @@ export function loadSavedCalibrationSettings(applyToActiveState = true) {
   let snapshot = AppState.savedCalibrationSnapshot;
   if (!snapshot) {
     try {
-      const raw = localStorage.getItem(LAST_CALIB_STORAGE_KEY) || localStorage.getItem('soothebreath_saved_calib_v10_1');
+      const raw = localStorage.getItem(LAST_CALIB_STORAGE_KEY) ||
+        localStorage.getItem('soothebreath_saved_calib_v10_2') ||
+        localStorage.getItem('soothebreath_saved_calib_v10_1');
       if (raw) {
         snapshot = JSON.parse(raw);
       }
@@ -146,6 +148,10 @@ export function loadSavedCalibrationSettings(applyToActiveState = true) {
     }
     if (snapshot.thresholds) {
       Object.assign(THRESHOLDS, DEFAULT_THRESHOLDS, snapshot.thresholds);
+      // v10.3: 確保舊版校準快照載入時不會重新啟用呼氣閉口下限懲罰
+      THRESHOLDS.noiExhaleMin = 0.0;
+      THRESHOLDS.larExhaleClosedErr = 0.0;
+      THRESHOLDS.larExhaleMin = 0.0;
       syncThresholdsToDebugDrawer();
     } else {
       computeAndSyncDynamicThresholds();
@@ -344,7 +350,7 @@ export function enterCalibrationStepWaiting(stepNum) {
     dom.btnCalibUseDefault.classList.remove('hidden');
   }
 
-  speakText(cfg.ttsWait, true);
+  speakText(cfg.ttsWait, true, 'system');
 }
 
 export function updateCalibrationStepperUI(stepIdx, subState) {
@@ -430,7 +436,7 @@ export function startStep3sCountdown() {
     dom.calibStepStateLabel.textContent = `正在採集【${cfg.shortName}】個人基準數據，請保持動作 3 秒...`;
   }
 
-  speakText(cfg.ttsStart, true);
+  speakText(cfg.ttsStart, true, 'system');
 
   let ticks = 0;
   const totalTicks = 30; // 3.0 秒 (每 100ms 更新進度條)
@@ -558,14 +564,11 @@ export function finalizeCurrentCalibrationStep(useDefaultFallback = false) {
       cal.OLAR_plb = clampVal(computeTrimmedMean(samples.olar, DEFAULT_CALIB_BASELINES.OLAR_plb), Math.max(0.18, cal.OLAR_closed * 1.08), 0.75);
       summaryHtml = `✅ 採集成功 (${sampleCount} 幀去極端值平均)：<br><code>LAR_plb = ${cal.LAR_plb.toFixed(3)}</code> · <code>MWR_plb = ${cal.MWR_plb.toFixed(2)}</code> · <code>Pucker = ${cal.mouthPucker_plb.toFixed(2)}</code>`;
 
-      // v10.2 P1-7: 第 3 步噘唇校準品質檢查（提醒未收窄或死抿無氣孔）
+      // v10.3: 第 3 步噘唇校準品質檢查（僅檢查嘴角收窄與圓潤趨勢，容許鏡頭視角下嘴唇呈閉合狀態）
       const olarRatioPlb = cal.OLAR_plb / Math.max(cal.OLAR_closed, 0.12);
-      if (cal.MWR_plb > 0.92 || olarRatioPlb < 1.08 || cal.LAR_plb < 0.035) {
-        const warnReason = cal.LAR_plb < 0.035
-          ? '偵測到嘴唇幾乎完全緊閉（無吹氣小縫）'
-          : '偵測到外嘴角收窄幅度偏細（MWR 偏高）';
-        stepWarningHtml = `<div class="mt-1.5 p-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-bold text-left leading-snug">⚠️ 校準品質提示：${warnReason}，建議按下方「🔄 重測此動作」，指導病人做出清晰「吹蠟燭」噘唇並留一條小縫。</div>`;
-        showToast('⚠️ 第 3 步噘唇動作幅度偏細或過緊，建議重測');
+      if (cal.MWR_plb > 0.92 || olarRatioPlb < 1.08) {
+        stepWarningHtml = `<div class="mt-1.5 p-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-bold text-left leading-snug">⚠️ 校準品質提示：偵測到外嘴角收窄幅度偏細（MWR 偏高），建議按下方「🔄 重測此動作」，指導病人做出清晰「吹蠟燭」噘唇動作。</div>`;
+        showToast('⚠️ 第 3 步噘唇動作幅度偏細，建議重測');
       }
     } else if (stepIdx === 4) {
       cal.Dist_shrug = clampVal(computeTrimmedMean(samples.distEarShoulder, DEFAULT_CALIB_BASELINES.Dist_shrug), 0.10, 0.45);
@@ -620,7 +623,7 @@ export function finalizeCurrentCalibrationStep(useDefaultFallback = false) {
   }
   if (dom.btnCalibRetestStep) dom.btnCalibRetestStep.classList.remove('hidden');
 
-  speakText(`第${stepIdx}步採集完成`, true);
+  speakText(`第${stepIdx}步採集完成`, true, 'system');
 }
 
 export function advanceToNextCalibrationStepOrSummary() {
@@ -655,17 +658,18 @@ export function computeAndSyncDynamicThresholds() {
   THRESHOLDS.noiInhalePassMax = 0.22;
   THRESHOLDS.noiInhaleZeroMax = 0.38;
 
-  // 2. 呼氣張大口錯誤閾值 (larExhaleWideErr & noiExhaleWideErr = 0.55)
+  // 2. 呼氣張大口錯誤閾值 (v10.3: noiExhaleMin = 0.0 容許鏡頭視覺上閉口之噘唇，仍攔截 noiExhaleWideErr = 0.55)
   THRESHOLDS.larExhaleWideErr = clampVal(roundTo(larClosed + larRange * 0.70, 2), 0.18, 0.40);
-  THRESHOLDS.noiExhaleMin = 0.025;
+  THRESHOLDS.noiExhaleMin = 0.0;
   THRESHOLDS.noiExhaleMax = 0.42;
   THRESHOLDS.noiExhaleWideErr = 0.55;
 
-  // 3. 呼氣噘唇達標閾值 (統一 70% 峰值努力折扣公式：mwrExhaleTarget 範圍 [0.82, 0.92]，預設 0.88)
+  // 3. 呼氣噘唇達標閾值 (統一 70% 峰值努力折扣公式：mwrExhaleTarget 範圍 [0.82, 0.93]，預設 0.88)
   const effortDiscount = THRESHOLDS.puckerPeakEffortDiscount || 0.70;
   THRESHOLDS.mouthPuckerMin = clampVal(roundTo(cal.mouthPucker_plb * effortDiscount, 2), 0.15, 0.70);
   THRESHOLDS.mouthFunnelMin = clampVal(roundTo(cal.mouthFunnel_plb * effortDiscount, 2), 0.15, 0.60);
-  THRESHOLDS.larExhaleMin = clampVal(roundTo(Math.min(larClosed + 0.005, cal.LAR_plb * 0.35), 2), 0.02, 0.08);
+  THRESHOLDS.larExhaleMin = 0.0;
+  THRESHOLDS.larExhaleClosedErr = 0.0;
   THRESHOLDS.larExhaleMax = clampVal(roundTo(Math.min(THRESHOLDS.larExhaleWideErr - 0.02, Math.max(cal.LAR_plb * 1.9, 0.18)), 2), 0.14, 0.35);
 
   const mwrPlbSafe = clampVal(cal.MWR_plb ?? DEFAULT_CALIB_BASELINES.MWR_plb, 0.65, 0.94);
@@ -841,7 +845,7 @@ export function showCalibrationConfirmation() {
           <span class="font-extrabold text-[#2E7D32]">MWR ≤ ${THRESHOLDS.mwrExhaleTarget.toFixed(2)} | OLAR ≥ ${THRESHOLDS.olarRatioTarget.toFixed(2)}x</span>
         </div>
         <div class="bg-teal-50/70 p-2 rounded-lg border border-teal-200">
-          <span class="text-slate-500 block">呼氣氣孔守門員 / 張口錯誤</span>
+          <span class="text-slate-500 block">呼氣嘴唇開合範圍 / 張口錯誤</span>
           <span class="font-extrabold text-teal-900">NOI_c ${(THRESHOLDS.noiExhaleMin * 100).toFixed(1)}%–${(THRESHOLDS.noiExhaleMax * 100).toFixed(0)}% (錯誤 &gt; ${(THRESHOLDS.noiExhaleWideErr * 100).toFixed(0)}%)</span>
         </div>
         <div class="col-span-2 sm:col-span-3 bg-emerald-50/80 p-2 rounded-lg border border-emerald-200 flex justify-between items-center">

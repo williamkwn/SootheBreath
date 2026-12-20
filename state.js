@@ -30,17 +30,17 @@ export const PHASES = {
   EXHALE: 'EXHALE'
 };
 
-export const LAST_CALIB_STORAGE_KEY = 'soothebreath_saved_calib_v10_2';
+export const LAST_CALIB_STORAGE_KEY = 'soothebreath_saved_calib_v10_3';
 
 // 預設臨床推薦閾值 (Default Clinical Thresholds — 用於初始化與「恢復預設推薦閾值」)
 export const DEFAULT_THRESHOLDS = {
   larInhaleMax: 0.06,          // 向後兼容：吸氣閉口鼻吸 LAR 上限
   jawOpenInhaleMax: 0.05,      // 吸氣雙重聯合判定：下頜微張上限 (jawOpen < 0.05，當 NOI <= 0.22 時自動豁免放寬至 1.8 倍)
   larInhaleErr: 0.08,          // 吸氣張口明顯錯誤閾值
-  larExhaleMin: 0.04,          // 呼氣噘唇 LAR 下限 (0.04 <= LAR <= 0.24)
+  larExhaleMin: 0.0,           // v10.3: 容許鏡頭未能偵測到微縫之閉口噘唇呼氣 (0.0 <= LAR <= 0.24)
   larExhaleMax: 0.24,          // 呼氣噘唇 LAR 上限
   larExhaleWideErr: 0.26,      // 呼氣張大口錯誤閾值
-  larExhaleClosedErr: 0.03,    // 呼氣完全閉口錯誤閾值
+  larExhaleClosedErr: 0.0,     // v10.3: 移除呼氣閉口下限懲罰（仍需滿足嘴角收窄/噘唇條件）
   mouthPuckerMin: 0.36,        // 呼氣噘唇 mouthPucker 輔助參考閾值 (預設 0.52 * 70% = 0.36)
   mouthFunnelMin: 0.35,        // 呼氣漏斗狀 mouthFunnel 輔助參考閾值 (>= 0.35)
   puckerWideErrMax: 0.30,
@@ -62,7 +62,7 @@ export const DEFAULT_THRESHOLDS = {
   mwrExhaleHold: 0.91,         // 呼氣吹風保持遲滯保護門檻 Hysteresis (mwrExhaleTarget + 0.03，範圍 [0.85, 0.95])
   mwrExhaleMax: 0.97,          // 呼氣外嘴角未收窄零分門檻 (MWR >= 0.97 代表完全未縮窄嘴闊，S_mwr = 0)
   olarRatioTarget: 1.18,       // 呼氣外唇圓潤長寬比提升目標 (OLAR_curr / OLAR_closed >= 1.18 滿分，動態範圍 [1.12, 1.35])
-  noiExhaleMin: 0.025,         // 呼氣中柱專屬最小氣孔守門員 (NOI_center >= 2.5%，攔截完全閉口死抿無氣孔)
+  noiExhaleMin: 0.0,           // v10.3: 容許鏡頭視覺上完全閉口之噘唇呼氣 (NOI_center >= 0%)
   noiExhaleMax: 0.42,          // 呼氣中柱專屬理想圓孔上限 (NOI_center <= 42%)
   noiExhaleWideErr: 0.55,      // 呼氣中柱張大口硬性錯誤攔截門檻 (NOI_center > 55% 強制 0 分)
   yawMaxForZDeg: 12.0,         // Z 軸輔助微調之偏航角門控上限 (|yawDeg| <= 12°)
@@ -388,7 +388,7 @@ export const AppState = {
 
     // v10.2 新增：細分錯誤分類與麥克風氣流指標
     inhaleErrorType: 'NONE',     // 'NONE' | 'PREMATURE_PUCKER' | 'MOUTH_OPEN'
-    exhaleErrorType: 'NONE',     // 'NONE' | 'TIGHT_SEAL' | 'WIDE_OPEN' | 'NOT_NARROWED'
+    exhaleErrorType: 'NONE',     // 'NONE' | 'WIDE_OPEN' | 'NOT_NARROWED'
     airflowLevel: 0,
     isAirflowDetected: false,
     exhaleSilentAirflowSec: 0,

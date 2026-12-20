@@ -1,57 +1,15 @@
 /**
- * 舒呼(SootheBreath) v10.2 ES6 Module — tts.js
- * 廣東話 (zh-HK) Web Speech API 雙通道語音導航引擎 (P0-1: 節奏口令 cue 與教學糾錯 feedback 通道分離)
+ * 舒呼(SootheBreath) v10.3 ES6 Module — tts.js
+ * 廣東話 (zh-HK) Web Speech API 語音導航引擎
  *
- * v10.2 核心修復 (P0-1):
- * 1. 分離「節奏口令 (channel = 'cue')」與「教學糾錯 (channel = 'feedback')」之獨立冷卻計時器
- *    (lastPhaseCueTime vs lastFeedbackTime)，徹底解決預設 10 BPM (2s 吸氣 / 4s 呼氣) 下
- *    階段口令持續重置 4.5s 冷卻導致糾錯語音 100% 啞火之致命問題。
- * 2. 當教學糾錯語音正在播報中（3 秒內）遇到階段切換，改以柔和 Web Audio 雙音節奏提示音
- *    (吸氣升調 / 呼氣柔降調) 提示節奏，不強行 cancel() 截斷正在播報之臨床指導。
+ * v10.3 核心更新：
+ * 1. 訓練期間僅播報「吸氣 / 呼氣」節奏口令 (channel = 'cue')，全面停用實時動作糾錯與鏡頭框外語音播報 (channel = 'feedback' 靜默)，
+ *    徹底避免任何糾錯人聲干擾或打斷吸呼節奏指示。
+ * 2. 保留五步個人化校準及訓練總結之系統語音提示 (channel = 'system')，並支援人聲靜音開關控制。
  */
 
 import { AppState } from './state.js';
 import { dom } from './dom.js';
-
-let cueAudioCtx = null;
-
-function playGentlePacingChime(isInhale) {
-  if (typeof window === 'undefined') return;
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  if (!AudioCtx) return;
-
-  try {
-    if (!cueAudioCtx) {
-      cueAudioCtx = new AudioCtx();
-    }
-    if (cueAudioCtx.state === 'suspended') {
-      cueAudioCtx.resume().catch(() => {});
-    }
-    const now = cueAudioCtx.currentTime;
-    const osc = cueAudioCtx.createOscillator();
-    const gain = cueAudioCtx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(isInhale ? 440 : 330, now);
-    osc.frequency.exponentialRampToValueAtTime(isInhale ? 523.25 : 261.63, now + 0.16);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(0.06, now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-
-    osc.connect(gain);
-    gain.connect(cueAudioCtx.destination);
-    osc.onended = () => {
-      try {
-        osc.disconnect();
-        gain.disconnect();
-      } catch (e) {}
-    };
-    osc.start(now);
-    osc.stop(now + 0.24);
-  } catch (e) {
-    // 靜默忽略不支援 Web Audio 之環境
-  }
-}
 
 // ============================================================================
 // 6. 廣東話語音合成導航 (雙通道獨立冷卻 + 人聲靜音切換)
@@ -119,32 +77,20 @@ export function toggleVoiceMute() {
 }
 
 /**
- * 雙通道語音播報
+ * 語音播報引擎 (v10.3)
  * @param {string} text - 廣東話播報內容
  * @param {boolean} isImmediate - 是否立即播報（跳過冷卻）
- * @param {'feedback'|'cue'|'system'} channel - 語音通道：'cue' 為吸氣/呼氣節奏口令；'feedback' 為教學糾錯語音；'system' 為校準/總結播報
+ * @param {'cue'|'system'|'feedback'} channel - 語音通道：'cue' 為吸氣/呼氣節奏口令；'system' 為校準/總結播報；'feedback' 於 v10.3 靜默（僅以視覺橫幅顯示）
  */
-export function speakText(text, isImmediate = false, channel = 'feedback') {
+export function speakText(text, isImmediate = false, channel = 'system') {
+  // v10.3: 訓練期間不以人聲播報動作糾錯或框外提醒，避免打斷吸氣/呼氣口令
+  if (channel === 'feedback') return;
   if (!AppState.voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
   const now = performance.now();
   const ttsState = AppState.tts;
-  const feedbackCooldown = ttsState.feedbackCooldownMs ?? ttsState.cooldownMs ?? 4200;
 
-  if (channel === 'cue') {
-    // 若教學糾錯語音在最近 2.8 秒內才剛開始播報且正在發聲，以柔和音階提示節奏，避免截斷教學指導
-    const feedbackSpeaking = Boolean(window.speechSynthesis.speaking) &&
-      ((now - (ttsState.lastFeedbackTime || -99999)) < 2800);
-    if (feedbackSpeaking) {
-      playGentlePacingChime(text.includes('吸'));
-      ttsState.lastPhaseCueTime = now;
-      return;
-    }
-  } else if (channel === 'feedback') {
-    if (!isImmediate && (now - (ttsState.lastFeedbackTime || -99999) < feedbackCooldown)) {
-      return;
-    }
-  } else {
+  if (channel !== 'cue') {
     if (!isImmediate && (now - (ttsState.lastSpokenTime || -99999) < (ttsState.cooldownMs || 4500))) {
       return;
     }
@@ -154,7 +100,7 @@ export function speakText(text, isImmediate = false, channel = 'feedback') {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'zh-HK';
-    utterance.rate = channel === 'feedback' ? 1.0 : 0.95;
+    utterance.rate = 0.95;
     if (ttsState.speechSynthesisVoice) {
       utterance.voice = ttsState.speechSynthesisVoice;
     }
@@ -162,9 +108,6 @@ export function speakText(text, isImmediate = false, channel = 'feedback') {
 
     if (channel === 'cue') {
       ttsState.lastPhaseCueTime = now;
-    } else if (channel === 'feedback') {
-      ttsState.lastFeedbackTime = now;
-      ttsState.lastSpokenTime = now;
     } else {
       ttsState.lastSpokenTime = now;
     }

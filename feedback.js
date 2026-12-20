@@ -1,23 +1,20 @@
 /**
- * 舒呼(SootheBreath) v10.2 ES6 Module — feedback.js
- * 階段對齊（Phase-Aware）細分錯誤教學回饋與雙通道語音引擎
+ * 舒呼(SootheBreath) v10.3 ES6 Module — feedback.js
+ * 階段對齊（Phase-Aware）細分錯誤教學回饋視覺橫幅引擎
  *
- * v10.2 核心升級：
- * 1. P0-1：透過 channel = 'feedback' 獨立語音通道播報糾錯指導，不再被每 2s/4s 的「吸氣/呼氣」口令鎖死冷卻。
- * 2. P0-2：階段對齊橫幅 + 細分錯誤類型提示（死抿無氣孔、張大口、未收窄、吸氣預早噘唇、跨階段溫和預告），徹底消除「呼氣時叫人閉口吸氣」之矛盾。
- * 3. P1-5：慢半拍同步延遲（Phase-Lag）專屬提示（「⏱️ 嘴型做得好！試下聽到『呼氣』就早少少噘唇」——不含調慢 BPM 建議）。
- * 4. P2-9：本機麥克風氣流靜音提示（「💨 嘴型啱喇！記得真係慢慢吹氣出嚟，唔好憋氣」）。
+ * v10.3 核心更新：
+ * 1. 訓練期間所有動作糾錯與鏡頭框外提醒均改為「純視覺底部橫幅」顯示，全面停用糾錯人聲播報，避免干擾吸氣/呼氣節奏口令。
+ * 2. 移除呼氣「死抿無氣孔 (TIGHT_SEAL)」錯誤提示；當鏡頭未偵測到嘴唇微縫但嘴角已噘唇收窄時視為合格呼氣。
  */
 
 import { STATES, INITIAL_GRACE_SECONDS, AppState } from './state.js';
 import { dom } from './dom.js';
-import { speakText } from './tts.js';
 import { getHighestPriorityAlert } from './scoring.js';
 
 export const ANALYZING_BANNER_TEXT = "分析中...";
 export const SUCCESS_BANNER_TEXT = "✅ 做得非常好，繼續保持！";
 
-export function updateFeedbackBannerAndSpeech(priority, bannerMessage, ttsMessage = '') {
+export function updateFeedbackBannerAndSpeech(priority, bannerMessage) {
   const now = performance.now();
   const fb = AppState.feedback;
 
@@ -25,7 +22,6 @@ export function updateFeedbackBannerAndSpeech(priority, bannerMessage, ttsMessag
     fb.currentPriority = 1;
     fb.currentPMessage = bannerMessage;
     renderBottomBanner(bannerMessage, 1);
-    speakText(ttsMessage || bannerMessage, false, 'feedback');
     return;
   }
 
@@ -38,15 +34,9 @@ export function updateFeedbackBannerAndSpeech(priority, bannerMessage, ttsMessag
       fb.currentPriority = priority;
       fb.currentPMessage = bannerMessage;
       renderBottomBanner(bannerMessage, priority);
-      if (priority >= 1 && priority <= 3 && (ttsMessage || bannerMessage)) {
-        speakText(ttsMessage || bannerMessage, false, 'feedback');
-      }
     }
   } else {
     fb.pendingMessage = '';
-    if (priority >= 1 && priority <= 3 && (ttsMessage || bannerMessage)) {
-      speakText(ttsMessage || bannerMessage, false, 'feedback');
-    }
   }
 }
 
@@ -87,15 +77,13 @@ function resolveFeedbackMessage(topAlert) {
     if (topAlert.key === 'inhale') {
       return {
         priority: 4,
-        bannerMsg: '💡 預備：下一次吸氣記得閉上嘴巴，用鼻慢慢吸氣',
-        ttsMsg: ''
+        bannerMsg: '💡 預備：下一次吸氣記得閉上嘴巴，用鼻慢慢吸氣'
       };
     }
     if (topAlert.key === 'exhale') {
       return {
         priority: 4,
-        bannerMsg: '💡 預備：待陣呼氣記得將嘴唇噘起，慢慢吹氣出嚟',
-        ttsMsg: ''
+        bannerMsg: '💡 預備：待陣呼氣記得將嘴唇噘起，慢慢吹氣出嚟'
       };
     }
   }
@@ -104,8 +92,7 @@ function resolveFeedbackMessage(topAlert) {
   if (topAlert.reason === 'PHASE_LAG') {
     return {
       priority: 3,
-      bannerMsg: '⏱️ 嘴型做得好！試下聽到「呼氣」就早少少噘唇',
-      ttsMsg: '嘴型做得好，聽到呼氣就早少少噘唇'
+      bannerMsg: '⏱️ 嘴型做得好！試下聽到「呼氣」就早少少噘唇'
     };
   }
 
@@ -113,8 +100,7 @@ function resolveFeedbackMessage(topAlert) {
   if (topAlert.reason === 'SILENT_AIRFLOW') {
     return {
       priority: 3,
-      bannerMsg: '💨 嘴型啱喇！記得真係慢慢吹氣出嚟，唔好憋氣',
-      ttsMsg: '嘴型啱喇，記得真係慢慢吹氣出嚟，唔好憋氣'
+      bannerMsg: '💨 嘴型啱喇！記得真係慢慢吹氣出嚟，唔好憋氣'
     };
   }
 
@@ -122,8 +108,7 @@ function resolveFeedbackMessage(topAlert) {
   if (topAlert.key === 'shoulder') {
     return {
       priority: 2,
-      bannerMsg: '⚠️ 請保持雙肩下沉放鬆，避免聳肩',
-      ttsMsg: '偵測到聳肩用力，請沉肩放鬆'
+      bannerMsg: '⚠️ 請保持雙肩下沉放鬆，避免聳肩'
     };
   }
 
@@ -132,44 +117,32 @@ function resolveFeedbackMessage(topAlert) {
     if (m.inhaleErrorType === 'PREMATURE_PUCKER') {
       return {
         priority: 2,
-        bannerMsg: '⚠️ 吸氣時嘴唇自然放鬆輕合，呼氣先噘唇',
-        ttsMsg: '吸氣時嘴唇放鬆輕合，呼氣先噘唇'
+        bannerMsg: '⚠️ 吸氣時嘴唇自然放鬆輕合，呼氣先噘唇'
       };
     }
     return {
       priority: 2,
-      bannerMsg: '⚠️ 請閉上嘴巴，用鼻慢慢吸氣',
-      ttsMsg: '請閉上嘴巴，用鼻慢慢吸氣'
+      bannerMsg: '⚠️ 請閉上嘴巴，用鼻慢慢吸氣'
     };
   }
 
-  // 6. 呼氣錯誤細分 (P0-2: 死抿無氣孔 / 張大口 / 未收窄)
+  // 6. 呼氣錯誤細分 (v10.3: 張大口 / 未收窄；移除死抿無氣孔錯誤)
   if (topAlert.key === 'exhale') {
-    if (m.exhaleErrorType === 'TIGHT_SEAL') {
-      return {
-        priority: 2,
-        bannerMsg: '⚠️ 嘴唇抿得太緊，微微留返一條小縫慢慢吹氣',
-        ttsMsg: '嘴唇抿得太緊，留返條小縫慢慢吹氣'
-      };
-    }
     if (m.exhaleErrorType === 'WIDE_OPEN') {
       return {
         priority: 2,
-        bannerMsg: '⚠️ 嘴巴張得太大，請收細嘴角成吹蠟燭狀',
-        ttsMsg: '嘴巴張得太大，收細嘴角慢慢吹氣'
+        bannerMsg: '⚠️ 嘴巴張得太大，請收細嘴角成吹蠟燭狀'
       };
     }
     return {
       priority: 2,
-      bannerMsg: '⚠️ 請將嘴角向中間收窄噘起，慢慢吹氣',
-      ttsMsg: '請將嘴唇噘起成吹蠟燭狀，慢慢吹氣出嚟'
+      bannerMsg: '⚠️ 請將嘴角向中間收窄噘起，慢慢吹氣'
     };
   }
 
   return {
     priority: 2,
-    bannerMsg: '⚠️ 請跟隨畫面節奏調整呼吸動作',
-    ttsMsg: '請跟隨畫面節奏調整呼吸動作'
+    bannerMsg: '⚠️ 請跟隨畫面節奏調整呼吸動作'
   };
 }
 
@@ -180,8 +153,7 @@ export function evaluateStickyPriorityFeedback(hasFaceAndPose) {
   if (!hasFaceAndPose) {
     updateFeedbackBannerAndSpeech(
       1,
-      "⚠️ 請調整坐姿，確保面部及雙肩喺鏡頭框內",
-      "請調整坐姿，確保面部同雙肩喺鏡頭框入面"
+      "⚠️ 請調整坐姿，確保面部及雙肩喺鏡頭框內"
     );
     return;
   }
@@ -200,7 +172,7 @@ export function evaluateStickyPriorityFeedback(hasFaceAndPose) {
 
   if (topAlert) {
     const msgCfg = resolveFeedbackMessage(topAlert);
-    updateFeedbackBannerAndSpeech(msgCfg.priority, msgCfg.bannerMsg, msgCfg.ttsMsg);
+    updateFeedbackBannerAndSpeech(msgCfg.priority, msgCfg.bannerMsg);
   } else {
     fb.currentPriority = 5;
     fb.currentPMessage = SUCCESS_BANNER_TEXT;

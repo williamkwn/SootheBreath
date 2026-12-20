@@ -267,9 +267,7 @@ export function accumulateFrameScore(
       }
     } else {
       train.realtimeErrorSec.exhale += dt;
-      if (m.exhaleErrorType === 'TIGHT_SEAL') {
-        train.errorTypeCounts.tightSeal += dt;
-      } else if (m.exhaleErrorType === 'WIDE_OPEN') {
+      if (m.exhaleErrorType === 'WIDE_OPEN') {
         train.errorTypeCounts.wideOpen += dt;
       } else {
         train.errorTypeCounts.notNarrowed += dt;

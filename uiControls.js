@@ -487,7 +487,7 @@ export function setupEventListeners() {
   if (dom.btnConfirmStart) {
     dom.btnConfirmStart.addEventListener('click', () => {
       saveCurrentCalibrationSettings();
-      speakText("個人化基準已鎖定，現在開始呼吸訓練", true);
+      speakText("個人化基準已鎖定，現在開始呼吸訓練", true, 'system');
       switchViewState(STATES.TRAINING);
     });
   }

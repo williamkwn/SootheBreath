@@ -688,8 +688,6 @@ export function processFrameDetections(
                                 (m.lar <= THRESHOLDS.larExhaleWideErr);
     const isLipsNaturallyRelaxed = isNotWideMouthError && (
       (m.mwr > (THRESHOLDS.mwrExhaleHold ?? 0.91)) ||
-      (m.noiCenter < (THRESHOLDS.noiExhaleMin ?? 0.025)) ||
-      (m.lar < THRESHOLDS.larExhaleMin) ||
       (m.mouthPucker < THRESHOLDS.puckerClosedErrMax) ||
       (rawExhaleMotionScore < 0.70)
     );

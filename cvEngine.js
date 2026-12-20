@@ -593,11 +593,11 @@ export function getInhaleScore(larFiltered, jawOpenFiltered, v10Metrics = null) 
 }
 
 /**
- * 【v10 連續模糊評分 — 呼氣階段 (getExhaleScore: 0.0 至 1.0)】
+ * 【v10.3 連續模糊評分 — 呼氣階段 (getExhaleScore: 0.0 至 1.0)】
  * 採用「85% 純 2D 幾何主導 + 15% Blendshape 輔助 + 衝突解算與遲滯保護」：
  * - 條件一 (50% 權重)：純幾何外嘴角收窄比 MWR (mwr <= mwrExhaleTarget (0.88) 滿分；吹氣中啟用遲滯門檻 mwrExhaleHold (0.91)；>= 0.97 得 0 分)。
- * - 條件二 (35% 權重)：中柱專屬中央氣孔守門員 G_aperture (noiCenter 2.5%–42%) × 外唇圓潤比提升度 OLAR_ratio (>= 1.18 滿分)。
- * - 條件三 (15% 權重)：Blendshape (mouthPucker / mouthFunnel) + 姿態門控 Z 軸微調，受幾何衝突解算器嚴格約束。
+ * - 條件二 (35% 權重)：中柱開合門控 G_aperture (0%–42% 均為 1.0，容許鏡頭未能拍到微縫之閉口噘唇) × 外唇圓潤比提升度 OLAR_ratio (>= 1.18 滿分)。
+ * - 條件三 (15% 權重)：Blendshape (mouthPucker / mouthFunnel) + 姿態門控 Z 軸微調，受幾何衝突解算器嚴格約束（未收窄之自然閉口仍判定失敗）。
  */
 export function getExhaleScore(larFiltered, mouthPuckerFiltered, mouthFunnelFiltered = 0, v10Metrics = null) {
   // 硬性張大口錯誤攔截
@@ -611,11 +611,8 @@ export function getExhaleScore(larFiltered, mouthPuckerFiltered, mouthFunnelFilt
   const funnelRatio = mouthFunnelFiltered / funnelMin;
   const effectiveBsRatio = Math.max(puckerRatio, funnelRatio);
 
-  // 若未傳入 v10Metrics (純舊式三參數呼叫)，但至少檢查 larExhaleMin 防止完全死抿 (larFiltered < 0.028) 誤判滿分
+  // 若未傳入 v10Metrics (純舊式三參數呼叫)：v10.3 移除閉口下限扣分，保留噘唇收縮度門檻
   if (!v10Metrics || typeof v10Metrics.mwr !== 'number') {
-    if (typeof larFiltered === 'number' && larFiltered < (THRESHOLDS.larExhaleClosedErr || 0.028)) {
-      return clampVal(effectiveBsRatio * 0.50, 0.0, 0.55);
-    }
     if (effectiveBsRatio >= 1.0) return 1.0;
     if (effectiveBsRatio >= 0.65) {
       return clampVal(0.70 + ((effectiveBsRatio - 0.65) / 0.35) * 0.25, 0.70, 0.95);
@@ -649,16 +646,11 @@ export function getExhaleScore(larFiltered, mouthPuckerFiltered, mouthFunnelFilt
     sMwr = 0.0;
   }
 
-  // 2. 條件二 (35% 權重)：中柱專屬氣孔守門員 G_aperture 與外唇圓潤提升比 OLAR_ratio
-  const noiMin = THRESHOLDS.noiExhaleMin ?? 0.025;
+  // 2. 條件二 (35% 權重)：中柱開合門控 G_aperture (v10.3: 0%–42% 皆為 1.0，不再懲罰鏡頭視覺上完全閉口之噘唇) 與外唇圓潤比 OLAR_ratio
   const noiMax = THRESHOLDS.noiExhaleMax ?? 0.42;
 
   let gAperture = 1.0;
-  const isTightLipSeal = (noiCenter < noiMin);
-  if (isTightLipSeal) {
-    // TC-02B：呼氣時完全死抿密封無氣孔，守門員壓低分數
-    gAperture = 0.20;
-  } else if (noiCenter <= noiMax) {
+  if (noiCenter <= noiMax) {
     gAperture = 1.0;
   } else {
     gAperture = clampVal(1.0 - (noiCenter - noiMax) / Math.max(noiWideErr - noiMax, 0.05), 0.0, 1.0);
@@ -668,8 +660,8 @@ export function getExhaleScore(larFiltered, mouthPuckerFiltered, mouthFunnelFilt
   const sRound = clampVal((olarRatio - 1.02) / (olarTarget - 1.02), 0.0, 1.0);
   let sShape = gAperture * (0.65 * sRound + 0.35 * gAperture);
 
-  // v10.2 P1-7: 長者友善溫和噘唇曲線（MWR 介於 targetMwr 與 0.93 之間，且具中央氣孔與圓唇趨勢）
-  if (!isTightLipSeal && gAperture >= 0.85 && mwr > targetMwr && mwr <= 0.93 && olarRatio >= 1.10) {
+  // v10.2 P1-7 / v10.3: 長者友善溫和噘唇曲線（MWR 介於 targetMwr 與 0.93 之間，且具圓唇趨勢，容許鏡頭視角下閉口）
+  if (gAperture >= 0.85 && mwr > targetMwr && mwr <= 0.93 && olarRatio >= 1.10) {
     const gentleSpan = Math.max(0.93 - targetMwr, 0.03);
     const gentleFloor = clampVal(0.76 + ((0.93 - mwr) / gentleSpan) * 0.24, 0.76, 1.0);
     sMwr = Math.max(sMwr, gentleFloor);
@@ -688,21 +680,15 @@ export function getExhaleScore(larFiltered, mouthPuckerFiltered, mouthFunnelFilt
 
   // 4. 幾何 MWR 與 Blendshape 衝突處理邏輯
   if (sMwr >= 0.65 && gAperture >= 0.80 && sShape >= 0.55) {
-    // 情境 A：2D 幾何明確證實嘴角收窄且具圓潤氣孔，即使 Blendshape 偏低亦給予保底輔助分
+    // 情境 A：2D 幾何明確證實嘴角收窄且具圓唇特徵，即使 Blendshape 偏低亦給予保底輔助分
     sAux = Math.max(sAux, 0.70 * Math.min(sMwr, sShape));
   } else if (sMwr < 0.25) {
-    // 情境 B (TC-07)：外嘴角完全無收窄 (如張口講 Oh/Ah)，強制壓制 Blendshape 與圓潤分，杜絕假陽性
+    // 情境 B (TC-07)：外嘴角完全無收窄 (如張口講 Oh/Ah 或自然放鬆未噘唇閉口)，強制壓制 Blendshape 與圓潤分，杜絕假陽性
     sAux = sAux * sMwr;
     sShape = sShape * Math.max(sMwr, 0.30);
   }
 
-  let totalScore = 0.50 * sMwr + 0.35 * sShape + 0.15 * sAux;
-
-  // 若呼氣完全死抿無氣孔 (TC-02B)，總分上限鎖定為 0.55 (< 0.70 合格線)
-  if (isTightLipSeal) {
-    totalScore = Math.min(totalScore, 0.55);
-  }
-
+  const totalScore = 0.50 * sMwr + 0.35 * sShape + 0.15 * sAux;
   return clampVal(totalScore, 0.0, 1.0);
 }
 
@@ -762,8 +748,8 @@ export function classifyInhaleError(larFiltered, jawOpenFiltered, v10Metrics = n
 }
 
 /**
- * v10.2 P0-2: 呼氣階段細分錯誤分類（死抿無氣孔 / 張大口 / 未收窄）
- * @returns {'NONE' | 'TIGHT_SEAL' | 'WIDE_OPEN' | 'NOT_NARROWED'}
+ * v10.3: 呼氣階段細分錯誤分類（張大口 / 未收窄；移除死抿無氣孔 TIGHT_SEAL 錯誤）
+ * @returns {'NONE' | 'WIDE_OPEN' | 'NOT_NARROWED'}
  */
 export function classifyExhaleError(larFiltered, mouthPuckerFiltered, mouthFunnelFiltered = 0, v10Metrics = null) {
   if (typeof larFiltered === 'number' && larFiltered > THRESHOLDS.larExhaleWideErr) {
@@ -774,12 +760,6 @@ export function classifyExhaleError(larFiltered, mouthPuckerFiltered, mouthFunne
     if (v10Metrics.noiCenter > noiWideErr) {
       return 'WIDE_OPEN';
     }
-    const noiMin = THRESHOLDS.noiExhaleMin ?? 0.025;
-    if (v10Metrics.noiCenter < noiMin) {
-      return 'TIGHT_SEAL';
-    }
-  } else if (typeof larFiltered === 'number' && larFiltered < (THRESHOLDS.larExhaleClosedErr || 0.028)) {
-    return 'TIGHT_SEAL';
   }
   if (getExhaleScore(larFiltered, mouthPuckerFiltered, mouthFunnelFiltered, v10Metrics) < 0.70) {
     return 'NOT_NARROWED';

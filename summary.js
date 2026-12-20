@@ -42,7 +42,6 @@ export function buildActionableCoachingPrescription(inhaleAcc, plbAcc, shoulderA
     { key: 'shoulderHike', sec: errs.shoulderHike || 0, active: shoulderAcc !== null && shoulderAcc < 80 },
     { key: 'prematurePucker', sec: errs.prematurePucker || 0, active: inhaleAcc !== null && inhaleAcc < 80 },
     { key: 'mouthOpen', sec: errs.mouthOpen || 0, active: inhaleAcc !== null && inhaleAcc < 80 },
-    { key: 'tightSeal', sec: errs.tightSeal || 0, active: plbAcc !== null && plbAcc < 80 },
     { key: 'wideOpen', sec: errs.wideOpen || 0, active: plbAcc !== null && plbAcc < 80 },
     { key: 'notNarrowed', sec: errs.notNarrowed || 0, active: plbAcc !== null && plbAcc < 80 },
     { key: 'silentAirflow', sec: errs.silentAirflow || 0, active: (errs.silentAirflow || 0) >= 2.0 },
@@ -63,8 +62,6 @@ export function buildActionableCoachingPrescription(inhaleAcc, plbAcc, shoulderA
       return "👃 下次重點【吸氣勿預早噘唇】：偵測到吸氣時嘴唇已提早嘟起，請於吸氣時保持嘴唇自然放鬆輕合，等「呼氣」口令響起才收窄噘唇。";
     case 'mouthOpen':
       return "👃 下次重點【閉口鼻吸】：吸氣階段有張口吸氣情況，下次請先輕合雙唇，專注用鼻慢慢吸氣。";
-    case 'tightSeal':
-      return "🕯️ 下次重點【留返吹氣小縫】：呼氣時嘴唇抿得過緊導致缺乏吹氣小孔，下次噘唇時可想像輕輕吹動眼前蠟燭火苗，唇中央留一條小縫。";
     case 'wideOpen':
       return "🕯️ 下次重點【收細嘴角】：呼氣時嘴巴張得偏大，下次請將左右嘴角向中間輕輕收窄成吹口哨狀，讓呼氣更均勻緩慢。";
     case 'notNarrowed':
@@ -155,7 +152,7 @@ export function exportDeidentifiedCSV() {
   const avgLat = latencies.length > 0 ? (latencies.reduce((a, b) => a + b, 0) / latencies.length).toFixed(2) : '0.00';
 
   let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
-  csvContent += "=== 舒呼(SootheBreath) 呼吸復康訓練 (v10.2) — 匿名臨床數據報表 ===\n";
+  csvContent += "=== 舒呼(SootheBreath) 呼吸復康訓練 (v10.3) — 匿名臨床數據報表 ===\n";
   csvContent += `訓練日期,${dateStr}\n`;
   csvContent += `訓練時間,${timeStr}\n`;
   csvContent += `總訓練秒數,${Math.round(train.elapsedSeconds)}\n`;
@@ -188,7 +185,7 @@ export function exportDeidentifiedCSV() {
   const encodedUri = encodeURI(csvContent);
   const link = document.createElement("a");
   link.setAttribute("href", encodedUri);
-  link.setAttribute("download", `SootheBreath_v10.2_Report_${dateStr}.csv`);
+  link.setAttribute("download", `SootheBreath_v10.3_Report_${dateStr}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

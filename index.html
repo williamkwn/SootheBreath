@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>舒呼(SootheBreath) 呼吸復康訓練 (v10.2)</title>
+  <title>舒呼(SootheBreath) 呼吸復康訓練 (v10.3)</title>
   
   <!-- PWA Settings -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#4DB6AC">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="舒呼(SootheBreath) 呼吸復康訓練 v10.2">
+  <meta name="apple-mobile-web-app-title" content="舒呼(SootheBreath) 呼吸復康訓練 v10.3">
   
   <!-- Tailwind CSS Play CDN v3.4 -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -43,7 +43,7 @@
   </script>
   
   <!-- Style Sheet (with v=10.1 cache buster + inline critical styles) -->
-  <link rel="stylesheet" href="style.css?v=10.2">
+  <link rel="stylesheet" href="style.css?v=10.3">
   <style>
 :root {
   --inhale-color: #4DB6AC;
@@ -78,7 +78,7 @@ html, body {
       <div>
         <h1 class="font-extrabold text-base md:text-lg text-slate-800 leading-tight flex items-center gap-2">
           舒呼(SootheBreath) 呼吸復康訓練
-          <span class="hidden sm:inline-block text-xs px-2.5 py-0.5 rounded-full bg-[#4DB6AC]/15 text-teal-800 border border-[#4DB6AC]/30 font-bold">PWA v10.2</span>
+          <span class="hidden sm:inline-block text-xs px-2.5 py-0.5 rounded-full bg-[#4DB6AC]/15 text-teal-800 border border-[#4DB6AC]/30 font-bold">PWA v10.3</span>
         </h1>
       </div>
     </div>
@@ -762,7 +762,7 @@ html, body {
   <!-- Bottom Version Number Remark Footer (v10.1) -->
   <!-- ========================================== -->
   <footer id="app-version-footer" class="w-full py-1.5 px-4 text-center text-xs font-bold text-slate-500 bg-white/85 border-t border-teal-100/80 shrink-0 z-20">
-    舒呼 (SootheBreath) 呼吸復康訓練系統 · 版本備註 (Version)：v10.2
+    舒呼 (SootheBreath) 呼吸復康訓練系統 · 版本備註 (Version)：v10.3
   </footer>
 
   <!-- ========================================== -->
@@ -854,9 +854,9 @@ html, body {
         <div class="space-y-1">
           <div class="flex justify-between text-[11px] text-slate-700 font-medium">
             <span>呼氣 LAR 下限</span>
-            <span id="dbg-lbl-lar-ex-min" class="font-mono text-[#2E7D32] font-bold">0.04</span>
+            <span id="dbg-lbl-lar-ex-min" class="font-mono text-[#2E7D32] font-bold">0.00</span>
           </div>
-          <input id="dbg-range-lar-ex-min" type="range" min="0.02" max="0.10" step="0.01" value="0.04" class="w-full">
+          <input id="dbg-range-lar-ex-min" type="range" min="0.00" max="0.10" step="0.01" value="0.00" class="w-full">
         </div>
         <div class="space-y-1">
           <div class="flex justify-between text-[11px] text-slate-700 font-medium">
@@ -962,16 +962,16 @@ html, body {
     if ('caches' in window) {
       caches.keys().then(keys => {
         keys.forEach(k => {
-          if (k !== 'soothebreath-v10.2.0') caches.delete(k).catch(() => {});
+          if (k !== 'soothebreath-v10.3.0') caches.delete(k).catch(() => {});
         });
       });
     }
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js?v=10.2')
+        navigator.serviceWorker.register('sw.js?v=10.3')
           .then(reg => {
             reg.update();
-            console.log('舒呼 SootheBreath PWA Service Worker v10.2 registered:', reg.scope);
+            console.log('舒呼 SootheBreath PWA Service Worker v10.3 registered:', reg.scope);
           })
           .catch(err => console.warn('PWA Service Worker registration failed:', err));
       });
@@ -979,6 +979,6 @@ html, body {
   </script>
 
   <!-- Load ES6 Modular JavaScript Application Entry Point -->
-  <script type="module" src="./app.js?v=10.2"></script>
+  <script type="module" src="./app.js?v=10.3"></script>
 </body>
 </html>

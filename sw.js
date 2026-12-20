@@ -1,14 +1,14 @@
 /**
  * 舒呼 (SootheBreath) — PWA Service Worker (sw.js)
- * Version: v10.2.0 (ES6 15-Module Architecture with v10.2 Clinical Coaching & Dual-Track Scoring)
+ * Version: v10.3.0 (ES6 15-Module Architecture — Pacing-Only Training Voice & Closed-Lip Pursed Exhale Support)
  */
 
-const CACHE_NAME = 'soothebreath-v10.2.0';
+const CACHE_NAME = 'soothebreath-v10.3.0';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './style.css?v=10.2',
-  './app.js?v=10.2',
+  './style.css?v=10.3',
+  './app.js?v=10.3',
   './state.js',
   './dom.js',
   './vision.js',
@@ -35,7 +35,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return cache.addAll(APP_SHELL_ASSETS).catch((err) => {
-        console.warn('[SW v10.2] Partial cache warning:', err);
+        console.warn('[SW v10.3] Partial cache warning:', err);
       });
     })
   );
