@@ -577,7 +577,19 @@ export function getInhaleScore(larFiltered, jawOpenFiltered, v10Metrics = null) 
     1.0
   );
 
-  return Math.min(lipScore, jawScore);
+  const baseScore = Math.min(lipScore, jawScore);
+
+  // v10.2 P0-3: 偵測吸氣階段預早噘唇 (Phase-Reversed Pursing)
+  if (v10Metrics && typeof v10Metrics.mwr === 'number') {
+    const puckerVal = typeof v10Metrics.mouthPucker === 'number' ? v10Metrics.mouthPucker : 0;
+    const olarRatioVal = typeof v10Metrics.olarRatio === 'number' ? v10Metrics.olarRatio : 1.0;
+    if (v10Metrics.mwr < 0.90 && (puckerVal > 0.35 || olarRatioVal > 1.15)) {
+      const puckerPenalty = clampVal(0.45 - Math.max(0, 0.90 - v10Metrics.mwr) * 1.5, 0.15, 0.45);
+      return Math.min(baseScore, puckerPenalty);
+    }
+  }
+
+  return baseScore;
 }
 
 /**
@@ -642,7 +654,7 @@ export function getExhaleScore(larFiltered, mouthPuckerFiltered, mouthFunnelFilt
   const noiMax = THRESHOLDS.noiExhaleMax ?? 0.42;
 
   let gAperture = 1.0;
-  const isTightLipSeal = (noiCenter < noiMin) && (typeof larFiltered === 'number' ? larFiltered < 0.032 : true);
+  const isTightLipSeal = (noiCenter < noiMin);
   if (isTightLipSeal) {
     // TC-02B：呼氣時完全死抿密封無氣孔，守門員壓低分數
     gAperture = 0.20;
@@ -656,6 +668,13 @@ export function getExhaleScore(larFiltered, mouthPuckerFiltered, mouthFunnelFilt
   const sRound = clampVal((olarRatio - 1.02) / (olarTarget - 1.02), 0.0, 1.0);
   let sShape = gAperture * (0.65 * sRound + 0.35 * gAperture);
 
+  // v10.2 P1-7: 長者友善溫和噘唇曲線（MWR 介於 targetMwr 與 0.93 之間，且具中央氣孔與圓唇趨勢）
+  if (!isTightLipSeal && gAperture >= 0.85 && mwr > targetMwr && mwr <= 0.93 && olarRatio >= 1.10) {
+    const gentleSpan = Math.max(0.93 - targetMwr, 0.03);
+    const gentleFloor = clampVal(0.76 + ((0.93 - mwr) / gentleSpan) * 0.24, 0.76, 1.0);
+    sMwr = Math.max(sMwr, gentleFloor);
+  }
+
   // 3. 條件三 (15% 權重)：Blendshape 輔助分 + 嚴格姿態門控 Z 軸微調
   let sBs = clampVal(effectiveBsRatio, 0.0, 1.0);
   let zBonus = 0.0;
@@ -668,9 +687,9 @@ export function getExhaleScore(larFiltered, mouthPuckerFiltered, mouthFunnelFilt
   let sAux = clampVal(sBs + zBonus, 0.0, 1.0);
 
   // 4. 幾何 MWR 與 Blendshape 衝突處理邏輯
-  if (sMwr >= 0.75 && gAperture >= 0.80 && sShape >= 0.65) {
-    // 情境 A：2D 幾何明確證實嘴角收窄且具圓潤氣孔，即使 Blendshape 為 0 亦給予保底輔助分
-    sAux = Math.max(sAux, 0.65 * Math.min(sMwr, sShape));
+  if (sMwr >= 0.65 && gAperture >= 0.80 && sShape >= 0.55) {
+    // 情境 A：2D 幾何明確證實嘴角收窄且具圓潤氣孔，即使 Blendshape 偏低亦給予保底輔助分
+    sAux = Math.max(sAux, 0.70 * Math.min(sMwr, sShape));
   } else if (sMwr < 0.25) {
     // 情境 B (TC-07)：外嘴角完全無收窄 (如張口講 Oh/Ah)，強制壓制 Blendshape 與圓潤分，杜絕假陽性
     sAux = sAux * sMwr;
@@ -722,6 +741,50 @@ export function isNasalInhaleValid(lar, jawOpen, v10Metrics = null) {
 
 export function isPlbExhaleValid(lar, mouthPucker, mouthFunnel = 0, v10Metrics = null) {
   return getExhaleScore(lar, mouthPucker, mouthFunnel, v10Metrics) >= 0.70;
+}
+
+/**
+ * v10.2 P0-2 & P0-3: 吸氣階段細分錯誤分類
+ * @returns {'NONE' | 'PREMATURE_PUCKER' | 'MOUTH_OPEN'}
+ */
+export function classifyInhaleError(larFiltered, jawOpenFiltered, v10Metrics = null) {
+  if (v10Metrics && typeof v10Metrics.mwr === 'number') {
+    const puckerVal = typeof v10Metrics.mouthPucker === 'number' ? v10Metrics.mouthPucker : 0;
+    const olarRatioVal = typeof v10Metrics.olarRatio === 'number' ? v10Metrics.olarRatio : 1.0;
+    if (v10Metrics.mwr < 0.90 && (puckerVal > 0.35 || olarRatioVal > 1.15)) {
+      return 'PREMATURE_PUCKER';
+    }
+  }
+  if (getInhaleScore(larFiltered, jawOpenFiltered, v10Metrics) < 0.70) {
+    return 'MOUTH_OPEN';
+  }
+  return 'NONE';
+}
+
+/**
+ * v10.2 P0-2: 呼氣階段細分錯誤分類（死抿無氣孔 / 張大口 / 未收窄）
+ * @returns {'NONE' | 'TIGHT_SEAL' | 'WIDE_OPEN' | 'NOT_NARROWED'}
+ */
+export function classifyExhaleError(larFiltered, mouthPuckerFiltered, mouthFunnelFiltered = 0, v10Metrics = null) {
+  if (typeof larFiltered === 'number' && larFiltered > THRESHOLDS.larExhaleWideErr) {
+    return 'WIDE_OPEN';
+  }
+  if (v10Metrics && typeof v10Metrics.noiCenter === 'number') {
+    const noiWideErr = THRESHOLDS.noiExhaleWideErr ?? 0.55;
+    if (v10Metrics.noiCenter > noiWideErr) {
+      return 'WIDE_OPEN';
+    }
+    const noiMin = THRESHOLDS.noiExhaleMin ?? 0.025;
+    if (v10Metrics.noiCenter < noiMin) {
+      return 'TIGHT_SEAL';
+    }
+  } else if (typeof larFiltered === 'number' && larFiltered < (THRESHOLDS.larExhaleClosedErr || 0.028)) {
+    return 'TIGHT_SEAL';
+  }
+  if (getExhaleScore(larFiltered, mouthPuckerFiltered, mouthFunnelFiltered, v10Metrics) < 0.70) {
+    return 'NOT_NARROWED';
+  }
+  return 'NONE';
 }
 
 /**

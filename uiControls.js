@@ -1,11 +1,12 @@
 /**
- * 舒呼(SootheBreath) v10.1 ES6 Module — uiControls.js
+ * 舒呼(SootheBreath) v10.2 ES6 Module — uiControls.js
  * 狀態機視圖切換、臨床調試面板與全域 UI 事件監聽器 (含上次校準設定快速續練、免鏡頭直接進入訓練、人聲靜音與互動引導解耦)
  */
 
 import { STATES, DEFAULT_THRESHOLDS, THRESHOLDS, AppState } from './state.js';
 import { dom, showToast } from './dom.js';
 import { stopCamera } from './camera.js';
+import { toggleMicAirflow, stopMicAirflow } from './airflow.js';
 import { speakText, toggleVoiceMute } from './tts.js';
 import { ANALYZING_BANNER_TEXT, renderBottomBanner } from './feedback.js';
 import {
@@ -25,6 +26,7 @@ import {
   runTrainingSequence,
   applyPrivacyModeStyles,
   applyDisplayModeStyles,
+  updateInteractiveDifficultyUI,
   finalizeCurrentCycle
 } from './training.js';
 import {
@@ -48,9 +50,10 @@ export function switchViewState(targetState) {
     AppState.calibTimerId = null;
   }
 
-  // 當離開訓練頁面 (STATE_TRAINING) 時，自動清除 Three.js 資源防止 Memory Leak
+  // 當離開訓練頁面 (STATE_TRAINING) 時，自動清除 Three.js 與本機麥克風資源防止 Memory Leak
   if (targetState !== STATES.TRAINING) {
     disposeInteractive3D();
+    stopMicAirflow();
   }
 
   AppState.currentState = targetState;
@@ -357,6 +360,35 @@ export function setupEventListeners() {
     });
   }
 
+  // v10.2 P2-9: 選配本機端麥克風吹氣氣流偵測開關
+  if (dom.btnToggleMic) {
+    dom.btnToggleMic.addEventListener('click', async () => {
+      const active = await toggleMicAirflow();
+      if (active) {
+        showToast("🎙️ 已開啟本機氣流偵測（純本地運算，零錄音上傳）");
+      } else {
+        showToast("🎙️ 已關閉本機氣流偵測");
+      }
+    });
+  }
+
+  // v10.2 P1-8: 3D 互動模式難度切換（入門 vs 進階）
+  if (dom.btnInteractiveDifficulty) {
+    dom.btnInteractiveDifficulty.addEventListener('click', (e) => {
+      e.stopPropagation();
+      AppState.interactiveBeginnerMode = !AppState.interactiveBeginnerMode;
+      updateInteractiveDifficultyUI();
+      if (dom.interactiveBlowHint && AppState.interactiveBeginnerMode) {
+        dom.interactiveBlowHint.classList.add('hidden');
+      }
+      showToast(
+        AppState.interactiveBeginnerMode
+          ? "🌱 已切換至入門模式：呼氣噘唇即可吹動"
+          : "🎯 已切換至進階模式：需先合口鼻吸氣＋沉肩，呼氣才吹動"
+      );
+    });
+  }
+
   // 3D 互動模式內部頂部按鈕 (風車 vs 蒲公英 & 柔和音樂開關)
   if (dom.modePinwheelBtn) {
     dom.modePinwheelBtn.addEventListener('click', () => {
@@ -500,7 +532,7 @@ export function setupEventListeners() {
   }
 
   dom.btnStopEarly.addEventListener('click', () => {
-    finalizeCurrentCycle();
+    finalizeCurrentCycle(performance.now(), AppState.training.isSoftTransitioning, true);
     switchViewState(STATES.SUMMARY);
   });
 
@@ -581,6 +613,25 @@ export function setupEventListeners() {
     dom.dbgRangeShoulderMax.addEventListener('input', (e) => {
       THRESHOLDS.shoulderHikeWarn = parseFloat(e.target.value);
       dom.dbgLblShoulderMax.textContent = THRESHOLDS.shoulderHikeWarn.toFixed(2);
+    });
+  }
+  if (dom.dbgRangeMwrTarget) {
+    dom.dbgRangeMwrTarget.addEventListener('input', (e) => {
+      THRESHOLDS.mwrExhaleTarget = parseFloat(e.target.value);
+      THRESHOLDS.mwrExhaleHold = Math.min(0.95, Math.round((THRESHOLDS.mwrExhaleTarget + 0.03) * 100) / 100);
+      dom.dbgLblMwrTarget.textContent = THRESHOLDS.mwrExhaleTarget.toFixed(2);
+    });
+  }
+  if (dom.dbgRangeNoiInMax) {
+    dom.dbgRangeNoiInMax.addEventListener('input', (e) => {
+      THRESHOLDS.noiInhalePassMax = parseFloat(e.target.value);
+      dom.dbgLblNoiInMax.textContent = `${Math.round(THRESHOLDS.noiInhalePassMax * 100)}%`;
+    });
+  }
+  if (dom.dbgRangeOlarTarget) {
+    dom.dbgRangeOlarTarget.addEventListener('input', (e) => {
+      THRESHOLDS.olarRatioTarget = parseFloat(e.target.value);
+      dom.dbgLblOlarTarget.textContent = `${THRESHOLDS.olarRatioTarget.toFixed(2)}x`;
     });
   }
 

@@ -86,7 +86,7 @@ export function saveCurrentCalibrationSettings() {
   });
 
   const snapshot = {
-    version: 'v10.1',
+    version: 'v10.2',
     savedAt: new Date().toLocaleString('zh-HK'),
     calibration: savedCalib,
     stepSource: { ...(cal.stepSource || { 1: 'default', 2: 'default', 3: 'default', 4: 'default', 5: 'default' }) },
@@ -114,7 +114,7 @@ export function loadSavedCalibrationSettings(applyToActiveState = true) {
   let snapshot = AppState.savedCalibrationSnapshot;
   if (!snapshot) {
     try {
-      const raw = localStorage.getItem(LAST_CALIB_STORAGE_KEY);
+      const raw = localStorage.getItem(LAST_CALIB_STORAGE_KEY) || localStorage.getItem('soothebreath_saved_calib_v10_1');
       if (raw) {
         snapshot = JSON.parse(raw);
       }
@@ -473,6 +473,7 @@ export function finalizeCurrentCalibrationStep(useDefaultFallback = false) {
   }
 
   let summaryHtml = '';
+  let stepWarningHtml = '';
   const sampleCount = Math.max(samples.lar.length, samples.distEarShoulder.length);
 
   if (useDefaultFallback || sampleCount === 0) {
@@ -556,6 +557,16 @@ export function finalizeCurrentCalibrationStep(useDefaultFallback = false) {
       cal.MWR_plb = clampVal(roundTo(cal.W_outer_plb / wClosedSafe, 3), 0.65, 0.94);
       cal.OLAR_plb = clampVal(computeTrimmedMean(samples.olar, DEFAULT_CALIB_BASELINES.OLAR_plb), Math.max(0.18, cal.OLAR_closed * 1.08), 0.75);
       summaryHtml = `✅ 採集成功 (${sampleCount} 幀去極端值平均)：<br><code>LAR_plb = ${cal.LAR_plb.toFixed(3)}</code> · <code>MWR_plb = ${cal.MWR_plb.toFixed(2)}</code> · <code>Pucker = ${cal.mouthPucker_plb.toFixed(2)}</code>`;
+
+      // v10.2 P1-7: 第 3 步噘唇校準品質檢查（提醒未收窄或死抿無氣孔）
+      const olarRatioPlb = cal.OLAR_plb / Math.max(cal.OLAR_closed, 0.12);
+      if (cal.MWR_plb > 0.92 || olarRatioPlb < 1.08 || cal.LAR_plb < 0.035) {
+        const warnReason = cal.LAR_plb < 0.035
+          ? '偵測到嘴唇幾乎完全緊閉（無吹氣小縫）'
+          : '偵測到外嘴角收窄幅度偏細（MWR 偏高）';
+        stepWarningHtml = `<div class="mt-1.5 p-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-bold text-left leading-snug">⚠️ 校準品質提示：${warnReason}，建議按下方「🔄 重測此動作」，指導病人做出清晰「吹蠟燭」噘唇並留一條小縫。</div>`;
+        showToast('⚠️ 第 3 步噘唇動作幅度偏細或過緊，建議重測');
+      }
     } else if (stepIdx === 4) {
       cal.Dist_shrug = clampVal(computeTrimmedMean(samples.distEarShoulder, DEFAULT_CALIB_BASELINES.Dist_shrug), 0.10, 0.45);
       if (samples.dEye.length > 0 && cal.stepSource[1] === 'default') {
@@ -585,8 +596,13 @@ export function finalizeCurrentCalibrationStep(useDefaultFallback = false) {
     dom.calibStepStateLabel.textContent = `第 ${stepIdx} 步採集完成！請點擊左側視訊面板下方「下一步」繼續，或點擊下方重測`;
   }
   if (dom.calibStepResultBox) {
-    dom.calibStepResultBox.innerHTML = '';
-    dom.calibStepResultBox.classList.add('hidden');
+    if (stepWarningHtml) {
+      dom.calibStepResultBox.innerHTML = stepWarningHtml;
+      dom.calibStepResultBox.classList.remove('hidden');
+    } else {
+      dom.calibStepResultBox.innerHTML = '';
+      dom.calibStepResultBox.classList.add('hidden');
+    }
   }
 
   if (dom.calibVideoOverlay) {
@@ -656,12 +672,12 @@ export function computeAndSyncDynamicThresholds() {
   THRESHOLDS.mwrExhaleTarget = clampVal(
     roundTo(1.0 - (1.0 - mwrPlbSafe) * effortDiscount, 2),
     0.82,
-    0.92
+    0.93
   );
   THRESHOLDS.mwrExhaleHold = clampVal(
     roundTo(THRESHOLDS.mwrExhaleTarget + 0.03, 2),
     0.85,
-    0.94
+    0.95
   );
   THRESHOLDS.mwrExhaleMax = 0.97;
 
@@ -714,6 +730,18 @@ export function syncThresholdsToDebugDrawer() {
   if (dom.dbgRangeShoulderMax) {
     dom.dbgRangeShoulderMax.value = THRESHOLDS.shoulderHikeWarn;
     dom.dbgLblShoulderMax.textContent = THRESHOLDS.shoulderHikeWarn.toFixed(2);
+  }
+  if (dom.dbgRangeMwrTarget) {
+    dom.dbgRangeMwrTarget.value = THRESHOLDS.mwrExhaleTarget;
+    dom.dbgLblMwrTarget.textContent = THRESHOLDS.mwrExhaleTarget.toFixed(2);
+  }
+  if (dom.dbgRangeNoiInMax) {
+    dom.dbgRangeNoiInMax.value = THRESHOLDS.noiInhalePassMax;
+    dom.dbgLblNoiInMax.textContent = `${Math.round(THRESHOLDS.noiInhalePassMax * 100)}%`;
+  }
+  if (dom.dbgRangeOlarTarget) {
+    dom.dbgRangeOlarTarget.value = THRESHOLDS.olarRatioTarget;
+    dom.dbgLblOlarTarget.textContent = `${THRESHOLDS.olarRatioTarget.toFixed(2)}x`;
   }
 }
 

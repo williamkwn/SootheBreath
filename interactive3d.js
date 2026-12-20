@@ -72,6 +72,7 @@ let idleBlendWeight = 1.0;
 let disperseElapsed = 0.0;
 let refillSpeedRate = 4.0;
 let lastSpeedMeterText = '';
+let airflowSpeedMultiplier = 1.0;
 
 // Shared seed creation references within active session
 let acheneGeoRef = null;
@@ -920,14 +921,25 @@ export function stopInteractiveBlowing() {
 // ============================================================================
 // 5. 物理推進與單一主迴圈渲染 (P0-1 & P0-2: Zero-Allocation Physics & Unified Render)
 // ============================================================================
+export function setInteractiveAirflowIntensity(level = null) {
+  if (level === null || typeof level !== 'number' || Number.isNaN(level)) {
+    airflowSpeedMultiplier += (1.0 - airflowSpeedMultiplier) * 0.25;
+    return;
+  }
+  const clamped = Math.min(1, Math.max(0, level));
+  const targetMult = 0.75 + clamped * 0.60; // 0.75x – 1.35x
+  airflowSpeedMultiplier += (targetMult - airflowSpeedMultiplier) * 0.30;
+}
+
 export function stepInteractivePhysics(dt, elapsed) {
   const speedMeterBar = document.getElementById('speed-meter-bar');
+  const effectiveTargetSpin = TARGET_SPIN_SPEED * airflowSpeedMultiplier;
 
   if (activeMode === INTERACTIVE_MODES.PINWHEEL) {
     if (currentState === INTERACTIVE_STATES.ACTIVE_HOLD) {
-      angularVelocity += (TARGET_SPIN_SPEED - angularVelocity) * Math.min(1, dt * 8.5);
-      if (Math.abs(TARGET_SPIN_SPEED - angularVelocity) < 0.02) {
-        angularVelocity = TARGET_SPIN_SPEED;
+      angularVelocity += (effectiveTargetSpin - angularVelocity) * Math.min(1, dt * 8.5);
+      if (Math.abs(effectiveTargetSpin - angularVelocity) < 0.02) {
+        angularVelocity = effectiveTargetSpin;
       }
       idleBlendWeight = Math.max(0, idleBlendWeight - dt * 4.0);
     } else if (currentState === INTERACTIVE_STATES.RELEASE_RECOVERY) {
@@ -988,7 +1000,7 @@ export function stepInteractivePhysics(dt, elapsed) {
     // P0-2: DANDELION MODE — Zero-Allocation In-Place Flight & Regrowth
     if (currentState === INTERACTIVE_STATES.ACTIVE_HOLD) {
       const prevElapsed = disperseElapsed;
-      disperseElapsed = Math.min(DANDELION_DISPERSE_DURATION, disperseElapsed + dt);
+      disperseElapsed = Math.min(DANDELION_DISPERSE_DURATION, disperseElapsed + dt * airflowSpeedMultiplier);
 
       let detachedCountThisFrame = 0;
       for (let i = 0; i < headSeeds.length; i++) {
@@ -1710,6 +1722,7 @@ export function disposeInteractive3D() {
   angularVelocity = 0;
   disperseElapsed = 0;
   lastSpeedMeterText = '';
+  airflowSpeedMultiplier = 1.0;
   currentState = INTERACTIVE_STATES.IDLE;
 
   return true;

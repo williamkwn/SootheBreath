@@ -1,11 +1,18 @@
 /**
- * 舒呼(SootheBreath) 呼吸復康訓練 — 實時呼吸視覺生物反饋系統 (PWA v10.1)
+ * 舒呼(SootheBreath) 呼吸復康訓練 — 實時呼吸視覺生物反饋系統 (PWA v10.2)
  * ESM Core Engine: MediaPipe Tasks Vision 0.10.14 + Three.js 3D Interactive Mode (60 FPS Optimized)
  *
- * v10.1 核心升級重點：
- * - 完整保留 v10 16+4 點純 2D 幾何主導唇環演算法、三柱穩健質量過濾、雙軌個人化比例尺 (NOI / NOI_center) 與 P0–P2 60 FPS 渲染管線。
- * - 新增臨床訓練完成後自動儲存個人化校準設定 (LAST_CALIB_STORAGE_KEY) 與主頁「繼續使用上次校準設定」免重校準快速啟動狀態管理。
- * - 將「互動模式 (interactive)」完全整合為「呼吸引導顯示模式 (displayMode)」子模式，與「相機顯示模式 (privacyMode: mirror / privacy_mesh / minimalist)」獨立解耦，支援於實時鏡像或骨架網格模式下同時顯示左側視訊/網格面板與右側 3D 互動模式。
+ * v10.2 核心升級重點：
+ * - P0-1 雙通道語音防搶佔 (cue vs feedback 獨立冷卻 + 輕柔電子提示音)。
+ * - P0-2 階段對齊（Phase-Aware）底部橫幅與 5 類細分錯誤提示（死抿無氣孔、張大口、未收窄、吸氣預早噘唇、跨階段溫和預告）。
+ * - P0-3 吸氣階段偵測預早噘唇（Phase-Reversed Pursing）並即時扣分糾正。
+ * - P0-4 熱身緩衝期 (INITIAL_GRACE_SECONDS = 6.0s) 免扣分、尾段殘缺週期過濾、統一全程時間加權評分與「節奏同步率」卡片。
+ * - P1-5 慢半拍同步延遲 (onsetLatencySec > 0.80s) 專屬教學回饋（不含自動調慢 BPM 建議）。
+ * - P1-6 雙軌評分：即時卡片採用近 3 週期滾動掌握度，總結頁與 CSV 保留全程時間加權百分比。
+ * - P1-7 長者友善溫和噘唇曲線與 MWR 上限擴展至 0.93（Hold 0.95）、第 3 步校準品質檢查與調試面板幾何滑桿。
+ * - P1-8 3D 互動模式難度切換（入門模式：呼氣噘唇即吹動；進階模式：吸氣＋呼氣連貫吹動）與實時防阻提示。
+ * - P2-9 選配本機端 Web Audio 麥克風氣流偵測（預設關閉、零錄音上傳）與無氣流憋氣提醒。
+ * - P2-10 總結頁個人化重點練習建議卡（針對首要錯誤類型與同步延遲，不含自動調慢 BPM 建議）。
  */
 
 // ============================================================================
@@ -23,12 +30,12 @@ export const PHASES = {
   EXHALE: 'EXHALE'
 };
 
-export const LAST_CALIB_STORAGE_KEY = 'soothebreath_saved_calib_v10_1';
+export const LAST_CALIB_STORAGE_KEY = 'soothebreath_saved_calib_v10_2';
 
 // 預設臨床推薦閾值 (Default Clinical Thresholds — 用於初始化與「恢復預設推薦閾值」)
 export const DEFAULT_THRESHOLDS = {
   larInhaleMax: 0.06,          // 向後兼容：吸氣閉口鼻吸 LAR 上限
-  jawOpenInhaleMax: 0.05,      // 吸氣雙重聯合判定：下頜微張上限 (jawOpen < 0.05，當 NOI <= 0.20 時自動豁免放寬至 1.8 倍)
+  jawOpenInhaleMax: 0.05,      // 吸氣雙重聯合判定：下頜微張上限 (jawOpen < 0.05，當 NOI <= 0.22 時自動豁免放寬至 1.8 倍)
   larInhaleErr: 0.08,          // 吸氣張口明顯錯誤閾值
   larExhaleMin: 0.04,          // 呼氣噘唇 LAR 下限 (0.04 <= LAR <= 0.24)
   larExhaleMax: 0.24,          // 呼氣噘唇 LAR 上限
@@ -48,11 +55,11 @@ export const DEFAULT_THRESHOLDS = {
   emaPuckerAlpha: 0.30,        // 噘唇度 mouthPucker EMA 平滑係數 (alpha = 0.30)
   puckerPeakEffortDiscount: 0.70, // 校準峰值努力折扣係數 (70% of calibrated peak contraction)
 
-  // v10 新增：16+4 點純 2D 幾何主導演算法與遲滯防抖統一閾值
+  // v10.2：16+4 點純 2D 幾何主導演算法與長者友善遲滯防抖統一閾值
   noiInhalePassMax: 0.22,      // 吸氣個人化開合比例尺 NOI 滿分寬容上限 (0%–22% 均視為合格閉口鼻吸，容許 1-2mm 自然放鬆微縫)
   noiInhaleZeroMax: 0.38,      // 吸氣個人化開合比例尺 NOI 零分上限 (22%–38% 平滑線性衰減，27% 對應 0.70 合格線)
-  mwrExhaleTarget: 0.88,       // 呼氣外嘴角收窄比 MWR 滿分目標閾值 (預設 0.88，動態校準範圍 [0.82, 0.92])
-  mwrExhaleHold: 0.91,         // 呼氣吹風保持遲滯保護門檻 Hysteresis (mwrExhaleTarget + 0.03，範圍 [0.85, 0.94])
+  mwrExhaleTarget: 0.88,       // 呼氣外嘴角收窄比 MWR 滿分目標閾值 (預設 0.88，動態校準範圍 [0.82, 0.93])
+  mwrExhaleHold: 0.91,         // 呼氣吹風保持遲滯保護門檻 Hysteresis (mwrExhaleTarget + 0.03，範圍 [0.85, 0.95])
   mwrExhaleMax: 0.97,          // 呼氣外嘴角未收窄零分門檻 (MWR >= 0.97 代表完全未縮窄嘴闊，S_mwr = 0)
   olarRatioTarget: 1.18,       // 呼氣外唇圓潤長寬比提升目標 (OLAR_curr / OLAR_closed >= 1.18 滿分，動態範圍 [1.12, 1.35])
   noiExhaleMin: 0.025,         // 呼氣中柱專屬最小氣孔守門員 (NOI_center >= 2.5%，攔截完全閉口死抿無氣孔)
@@ -81,7 +88,7 @@ export const DEFAULT_CALIB_BASELINES = {
   Dist_base: 0.300,
   yShoulderBase: 0.720,
 
-  // v10 新增：雙軌內唇高度基準 (三柱穩健 vs 中柱專屬) 與外唇幾何基準
+  // 雙軌內唇高度基準 (三柱穩健 vs 中柱專屬) 與外唇幾何基準
   H_inner_closed: 0.018,       // 第 1 步【閉嘴】三柱穩健內唇高度基準 (供吸氣 NOI 使用)
   H_inner_open: 0.165,         // 第 2 步【張大口】三柱穩健內唇高度基準 (供吸氣 NOI 使用)
   H_center_closed: 0.020,      // 第 1 步【閉嘴】中柱 (13-14) 專屬內唇高度基準 (供呼氣 NOI_center 使用)
@@ -125,7 +132,7 @@ export const CALIB_STEPS_CONFIG = [
     shortName: '噘唇',
     title: '第 3 步【噘唇】：做出吹蠟燭 / 吹口哨動作',
     instruction: '請指導病人做出吹蠟燭或吹口哨嘅噘唇動作，系統將採集個人噘唇基準。',
-    metricsDesc: '採集指標：個人噘唇長寬比 (LAR_plb)、噘唇收縮度 (mouthPucker_plb)、漏斗唇形度 (mouthFunnel_plb)',
+    metricsDesc: '採集指標：個人噘唇收窄比 (MWR_plb)、圓潤比 (OLAR_plb)、噘唇收縮度 (mouthPucker_plb)',
     ttsWait: '第三步，噘唇。請指導病人做出吹蠟燭嘅噘唇動作，準備好之後按確定開始採集。',
     ttsStart: '開始採集噘唇基準，請保持吹蠟燭嘴型三秒',
     focusType: 'mouth_plb'
@@ -168,7 +175,7 @@ export const HUMAN_IMAGES = {
 
 // 訓練開局緩衝期、門檻、效能節流常數與互動吹風/實時警示常數
 export const ROLLING_WINDOW_SECONDS = 20.0;
-export const INITIAL_GRACE_SECONDS = 10.0;       // 前 10 秒開局緩衝期
+export const INITIAL_GRACE_SECONDS = 6.0;        // v10.2 P0-4: 前 6 秒開局熱身緩衝期（免計分、不拖死全場評級）
 export const PHASE_ENTRY_GRACE_MS = 400;         // 吸呼雙向階段切換前 400ms 生理反應緩衝期
 export const PASSING_SCORE_PCT = 80;             // 合格達標門檻 80%
 export const CONSECUTIVE_IMPROVE_SECONDS = 10.0;
@@ -234,7 +241,7 @@ export const AppState = {
   animFrameId: null,
   isCalibConfirming: false,
 
-  // v10.1 新增：自動儲存上次完成臨床訓練之個人化校準設定狀態
+  // 自動儲存上次完成臨床訓練之個人化校準設定狀態
   hasSavedCalibration: false,
   savedCalibrationSnapshot: null,
 
@@ -249,6 +256,8 @@ export const AppState = {
   lastNonInteractiveDisplayMode: 'balloon',
   humanGender: 'male',
   interactiveObject: 'pinwheel', // 'pinwheel' (風車) | 'dandelion' (蒲公英)
+  interactiveBeginnerMode: true, // v10.2 P1-8: true=入門(呼氣噘唇即吹動) | false=進階(需合口吸氣＋沉肩＋噘唇呼氣)
+  micAirflowEnabled: false,      // v10.2 P2-9: 選配本機端 Web Audio 麥克風氣流偵測（預設關閉）
   voiceEnabled: true,
 
   ema: {
@@ -265,7 +274,7 @@ export const AppState = {
     deltaMouthPucker: 0,
     deltaMouthFunnel: 0,
 
-    // v10 新增：16+4 點幾何與遮擋恢復狀態
+    // 16+4 點幾何與遮擋恢復狀態
     hInnerPrev: 0.018,
     hCenterPrev: 0.020,
     wOuterPrev: 0.460,
@@ -328,7 +337,6 @@ export const AppState = {
     yShoulderBase: DEFAULT_CALIB_BASELINES.yShoulderBase,
     larRest: DEFAULT_CALIB_BASELINES.LAR_closed,
 
-    // v10 新增：雙軌內唇高度與外唇縮寬/圓潤個人化基準
     H_inner_closed: DEFAULT_CALIB_BASELINES.H_inner_closed,
     H_inner_open: DEFAULT_CALIB_BASELINES.H_inner_open,
     H_center_closed: DEFAULT_CALIB_BASELINES.H_center_closed,
@@ -356,7 +364,7 @@ export const AppState = {
     deltaJawOpen: 0.00,
     deltaMouthPucker: 0.00,
 
-    // v10 新增：實時幾何、姿態與質量指標
+    // 實時幾何、姿態與質量指標
     hInnerRaw: 0.018,
     hInner: 0.018,
     hCenterRaw: 0.020,
@@ -377,6 +385,13 @@ export const AppState = {
     poseValidForZ: true,
     validCols: 3,
     hasValidMouth: true,
+
+    // v10.2 新增：細分錯誤分類與麥克風氣流指標
+    inhaleErrorType: 'NONE',     // 'NONE' | 'PREMATURE_PUCKER' | 'MOUTH_OPEN'
+    exhaleErrorType: 'NONE',     // 'NONE' | 'TIGHT_SEAL' | 'WIDE_OPEN' | 'NOT_NARROWED'
+    airflowLevel: 0,
+    isAirflowDetected: false,
+    exhaleSilentAirflowSec: 0,
 
     inhaleScore: 1.0,
     exhaleScore: 1.0,
@@ -429,15 +444,48 @@ export const AppState = {
     rollingWindow: [],
     isWarmingUp: true,
 
-    pctInhale: 100,
-    pctExhale: 100,
-    pctShoulder: 100,
-    pctRr: 100,
+    // 全程時間加權百分比（null 代表熱身期統計中）
+    pctInhale: null,
+    pctExhale: null,
+    pctShoulder: null,
+    pctRr: null,
+
+    // v10.2 P1-6: 近 3 週期滾動掌握度（供即時卡片顯示）
+    pctInhaleRecent: null,
+    pctExhaleRecent: null,
+    pctShoulderRecent: null,
+    recentPhaseScores: {
+      inhale: [],
+      exhale: [],
+      shoulder: []
+    },
+
+    // v10.2 P0-4 & P1-5: 節奏同步率與慢半拍延遲追蹤
+    validCompletedCycles: 0,
+    lastInhalePhasePassed: true,
+    lastExhalePhasePassed: true,
+    phaseFirstValidTs: 0,
+    recentInhaleLatencies: [],
+    recentExhaleLatencies: [],
+    allExhaleLatencies: [],
+    lastExhaleOnsetLatency: 0,
+    isPhaseLagged: false,
+
+    errorTypeCounts: {
+      prematurePucker: 0,
+      mouthOpen: 0,
+      tightSeal: 0,
+      wideOpen: 0,
+      notNarrowed: 0,
+      phaseLag: 0,
+      shoulderHike: 0,
+      silentAirflow: 0
+    },
 
     phaseAccum: {
-      inhale: { totalTime: 0, errorTime: 0 },
-      exhale: { totalTime: 0, errorTime: 0 },
-      shoulder: { totalTime: 0, errorTime: 0 }
+      inhale: { totalTime: 0, errorTime: 0, validTime: 0 },
+      exhale: { totalTime: 0, errorTime: 0, validTime: 0 },
+      shoulder: { totalTime: 0, errorTime: 0, validTime: 0 }
     },
 
     realtimeErrorSec: {
@@ -486,7 +534,10 @@ export const AppState = {
 
   tts: {
     lastSpokenTime: 0,
+    lastPhaseCueTime: 0,
+    lastFeedbackTime: 0,
     cooldownMs: 4500,
+    feedbackCooldownMs: 4200,
     speechSynthesisVoice: null
   }
 };

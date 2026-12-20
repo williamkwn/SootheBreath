@@ -1,14 +1,14 @@
 /**
- * 舒呼(SootheBreath) v9.4 ES6 Module — scoring.js
- * 全程累計時間百分比運算、階段結束評估 (Phase-End Evaluation) 與連續失敗/實時錯誤警示排程引擎
+ * 舒呼(SootheBreath) v10.2 ES6 Module — scoring.js
+ * 雙軌評分（全程時間加權 + 近 3 週期滾動掌握度）、熱身期免扣分、階段對齊警示排程與節奏同步率引擎
  *
- * v9.2 核心修正 (Fix 3):
- * 1. 排除開頭 400ms 生理轉換緩衝期對 phaseAccum 錯誤比例之稀釋，並將單階段失敗門檻調敏至 PHASE_FAIL_ERROR_RATIO = 0.35 (>= 35% 錯誤時間即判定為 Phase_Fail)。
- * 2. 於吸氣 (INHALE) 與呼氣 (EXHALE) 階段結束時均評估沉肩代償 (shoulder)，確保吸氣聳肩亦能即時累積失敗次數。
- * 3. 整合三層優先警示判定 (getHighestPriorityAlert)：
- *    - Tier 1：已納入「需要改善排程」(inAlertSchedule && consecutiveFails >= 2) 之指標。
- *    - Tier 2：當前階段正在持續發生錯誤動作 (>= REALTIME_ERROR_BANNER_SEC 0.90s) 之實時糾正警示。
- *    - Tier 3：累計百分比已跌穿 < 80% (PASSING_SCORE_PCT) 且尚未連續 2 次合格解鎖之指標，徹底消除「卡片變紅但底部橫幅仍顯示做得好」之矛盾。
+ * v10.2 核心升級：
+ * 1. P0-4 熱身期免扣分：開局熱身緩衝期 (INITIAL_GRACE_SECONDS = 6.0s) 不計入全程分數分母，避免初學適應期拖死全場評級。
+ * 2. P1-6 雙軌分數顯示：同步維護全程累計時間加權百分比 (pctInhale/pctExhale/pctShoulder) 與近 3 週期滾動掌握度 (pct*Recent)，
+ *    讓病人在改正動作後 1–2 次呼吸內即見卡片轉綠，強化正增強學習效果。
+ * 3. P0-2 階段對齊（Phase-Aware）三層警示：吸氣階段只優先糾正吸氣/沉肩，呼氣階段只優先糾正呼氣/沉肩；
+ *    若另一階段仍在排程中則以溫和預告 (ANTICIPATORY) 呈現，徹底消除跨階段矛盾指令。
+ * 4. P1-5 & P2-9：整合慢半拍同步延遲 (PHASE_LAG) 與本機麥克風氣流靜音 (SILENT_AIRFLOW) 專屬教學回饋。
  */
 
 import {
@@ -20,14 +20,13 @@ import {
   AppState
 } from './state.js';
 
-export const FRAME_VALID_SCORE_THRESHOLD = 0.70; // 單幀合格門檻
-export const PHASE_FAIL_ERROR_RATIO = 0.35;      // Fix 3: 單一階段錯誤時間 >= 35% (0.35) 判定為 Phase_Fail
-export const ALERT_TRIGGER_FAILS = 2;            // 連續失敗 >= 2 次納入「需要改善排程」
-export const ALERT_UNLOCK_PASSES = 2;            // 失敗後連續合格 >= 2 次重置 consecutiveFails = 0 並解鎖
+export const FRAME_VALID_SCORE_THRESHOLD = 0.70;
+export const PHASE_FAIL_ERROR_RATIO = 0.35;
+export const ALERT_TRIGGER_FAILS = 2;
+export const ALERT_UNLOCK_PASSES = 2;
+export const ROLLING_RECENT_PHASES = 3;
+export const SILENT_AIRFLOW_WARN_SEC = 1.50;
 
-/**
- * 初始化/重置訓練評分與階段警示排程狀態
- */
 export function resetScoringState() {
   const train = AppState.training;
   train.totalInhaleFrames = 0;
@@ -44,15 +43,29 @@ export function resetScoringState() {
   train.totalShoulderTimeSec = 0;
   train.validShoulderTimeSec = 0;
 
-  train.pctInhale = 100;
-  train.pctExhale = 100;
-  train.pctShoulder = 100;
-  train.pctRr = 100;
+  train.pctInhale = null;
+  train.pctExhale = null;
+  train.pctShoulder = null;
+  train.pctRr = null;
+
+  train.pctInhaleRecent = null;
+  train.pctExhaleRecent = null;
+  train.pctShoulderRecent = null;
+
+  train.recentPhaseScores = {
+    inhale: [],
+    exhale: [],
+    shoulder: []
+  };
+
+  train.validCompletedCycles = 0;
+  train.lastInhalePhasePassed = true;
+  train.lastExhalePhasePassed = true;
 
   train.phaseAccum = {
-    inhale: { totalTime: 0, errorTime: 0 },
-    exhale: { totalTime: 0, errorTime: 0 },
-    shoulder: { totalTime: 0, errorTime: 0 }
+    inhale: { totalTime: 0, errorTime: 0, validTime: 0 },
+    exhale: { totalTime: 0, errorTime: 0, validTime: 0 },
+    shoulder: { totalTime: 0, errorTime: 0, validTime: 0 }
   };
 
   train.realtimeErrorSec = {
@@ -60,6 +73,24 @@ export function resetScoringState() {
     exhale: 0,
     shoulder: 0
   };
+
+  train.errorTypeCounts = {
+    prematurePucker: 0,
+    mouthOpen: 0,
+    tightSeal: 0,
+    wideOpen: 0,
+    notNarrowed: 0,
+    phaseLag: 0,
+    shoulderHike: 0,
+    silentAirflow: 0
+  };
+
+  train.recentInhaleLatencies = [];
+  train.recentExhaleLatencies = [];
+  train.allExhaleLatencies = [];
+  train.lastExhaleOnsetLatency = 0;
+  train.isPhaseLagged = false;
+  train.phaseFirstValidTs = 0;
 
   train.alertSchedule = {
     inhale: {
@@ -97,9 +128,24 @@ export function resetScoringState() {
   AppState.feedback.latchedModule = null;
 }
 
+function computeRollingPct(metricKey) {
+  const train = AppState.training;
+  const hist = (train.recentPhaseScores && train.recentPhaseScores[metricKey]) || [];
+  const cur = (train.phaseAccum && train.phaseAccum[metricKey]) || { totalTime: 0, validTime: 0 };
+
+  let sumValid = cur.validTime || 0;
+  let sumTotal = cur.totalTime || 0;
+  for (let i = 0; i < hist.length; i++) {
+    sumValid += hist[i].validTime;
+    sumTotal += hist[i].totalTime;
+  }
+  if (sumTotal < 0.05) return null;
+  return clampVal(Math.round((sumValid / sumTotal) * 100), 0, 100);
+}
+
 /**
- * 逐幀累加全程總時間 (Total Time) 與有效時間 (Valid Time)，即時更新卡片百分比
- * Fix 3: 新增 isInGracePeriod 參數，開頭 400ms 緩衝期不計入 phaseAccum 分母，避免稀釋真實錯誤率
+ * 逐幀累加全程時間加權分數與近 3 週期滾動掌握度
+ * P0-4: 開局熱身緩衝期 (isWarmup = true) 不寫入全程分母與幀數統計，避免熱身未適應永久拉低評級
  */
 export function accumulateFrameScore(
   phase,
@@ -118,23 +164,39 @@ export function accumulateFrameScore(
     train.realtimeErrorSec = { inhale: 0, exhale: 0, shoulder: 0 };
   }
 
-  // 1. 沉肩放鬆 (Shoulder)：全程累計 + 當前階段錯誤時間累計 + 實時連續錯誤計時
+  const isWarmup = (train.elapsedSeconds < INITIAL_GRACE_SECONDS) || Boolean(train.isWarmingUp);
+  const m = AppState.currentMetrics;
+
+  // 熱身期僅更新 tInActual / tExActual 供 70% 過渡與即時互動，不寫入評分統計分母
+  if (isWarmup) {
+    if (phase === PHASES.INHALE && inhaleScore >= FRAME_VALID_SCORE_THRESHOLD && isShoulderRelaxed) {
+      train.tInActual += inhaleScore * dt;
+    } else if (phase === PHASES.EXHALE && exhaleScore >= FRAME_VALID_SCORE_THRESHOLD) {
+      train.tExActual += exhaleScore * dt;
+    }
+    return;
+  }
+
+  // 1. 沉肩放鬆 (Shoulder)
   train.totalShoulderFrames++;
   train.totalShoulderTimeSec += dt;
   const isShoulderValid = isShoulderRelaxed && (shoulderScore >= FRAME_VALID_SCORE_THRESHOLD);
   const shValidDt = isShoulderValid ? (shoulderScore * dt) : 0;
   train.validShoulderTimeSec += shValidDt;
+
   if (isShoulderValid) {
     train.validShoulderFrames++;
     train.realtimeErrorSec.shoulder = 0;
   } else {
     train.realtimeErrorSec.shoulder += dt;
+    train.errorTypeCounts.shoulderHike += dt;
     if (train.alertSchedule.shoulder) {
       train.alertSchedule.shoulder.unlockedWhileLowPct = false;
     }
   }
 
   train.phaseAccum.shoulder.totalTime += dt;
+  train.phaseAccum.shoulder.validTime += shValidDt;
   if (!isShoulderValid) {
     train.phaseAccum.shoulder.errorTime += dt;
   }
@@ -144,6 +206,7 @@ export function accumulateFrameScore(
     0,
     100
   );
+  train.pctShoulderRecent = computeRollingPct('shoulder') ?? train.pctShoulder;
 
   // 2. 吸氣階段 (Inhale) 或 呼氣階段 (Exhale)
   if (phase === PHASES.INHALE) {
@@ -164,14 +227,19 @@ export function accumulateFrameScore(
       }
     } else {
       train.realtimeErrorSec.inhale += dt;
+      if (m.inhaleErrorType === 'PREMATURE_PUCKER') {
+        train.errorTypeCounts.prematurePucker += dt;
+      } else {
+        train.errorTypeCounts.mouthOpen += dt;
+      }
       if (train.alertSchedule.inhale) {
         train.alertSchedule.inhale.unlockedWhileLowPct = false;
       }
     }
 
-    // 僅在非 400ms 開頭緩衝期（或即使在緩衝期但已明確發生錯誤）才累計入 phaseAccum
     if (!isInGracePeriod || !isInhaleValid) {
       train.phaseAccum.inhale.totalTime += dt;
+      train.phaseAccum.inhale.validTime += inValidDt;
       if (!isInhaleValid) {
         train.phaseAccum.inhale.errorTime += dt;
       }
@@ -182,6 +250,7 @@ export function accumulateFrameScore(
       0,
       100
     );
+    train.pctInhaleRecent = computeRollingPct('inhale') ?? train.pctInhale;
   } else {
     train.realtimeErrorSec.inhale = 0;
     train.totalExhaleFrames++;
@@ -198,6 +267,13 @@ export function accumulateFrameScore(
       }
     } else {
       train.realtimeErrorSec.exhale += dt;
+      if (m.exhaleErrorType === 'TIGHT_SEAL') {
+        train.errorTypeCounts.tightSeal += dt;
+      } else if (m.exhaleErrorType === 'WIDE_OPEN') {
+        train.errorTypeCounts.wideOpen += dt;
+      } else {
+        train.errorTypeCounts.notNarrowed += dt;
+      }
       if (train.alertSchedule.exhale) {
         train.alertSchedule.exhale.unlockedWhileLowPct = false;
       }
@@ -205,6 +281,7 @@ export function accumulateFrameScore(
 
     if (!isInGracePeriod || !isExhaleValid) {
       train.phaseAccum.exhale.totalTime += dt;
+      train.phaseAccum.exhale.validTime += exValidDt;
       if (!isExhaleValid) {
         train.phaseAccum.exhale.errorTime += dt;
       }
@@ -215,16 +292,36 @@ export function accumulateFrameScore(
       0,
       100
     );
+    train.pctExhaleRecent = computeRollingPct('exhale') ?? train.pctExhale;
+  }
+
+  // P0-4: 節奏同步率 (Pacing Sync %) — 結合已完成有效週期與當前實時同步表現，0% 努力必得 0%，70% 柔性過渡獲 100% 認可
+  updatePacingSyncPct();
+}
+
+export function updatePacingSyncPct() {
+  const train = AppState.training;
+  const totalIn = train.totalInhaleTimeSec || 0;
+  const totalEx = train.totalExhaleTimeSec || 0;
+  if (totalIn + totalEx < 0.1) {
+    train.pctRr = null;
+    return;
+  }
+
+  const completed = train.cyclesHistory || [];
+  if (completed.length > 0) {
+    let sumSync = 0;
+    for (let i = 0; i < completed.length; i++) {
+      sumSync += (typeof completed[i].cycleSyncScore === 'number' ? completed[i].cycleSyncScore : 0);
+    }
+    train.pctRr = clampVal(Math.round(sumSync / completed.length), 0, 100);
+  } else {
+    const validSum = (train.validInhaleTimeSec || 0) + (train.validPlbExhaleTimeSec || 0);
+    train.pctRr = clampVal(Math.round((validSum / Math.max(0.001, totalIn + totalEx)) * 100), 0, 100);
   }
 }
 
-/**
- * 單一指標於階段結束時之評估與連續失敗/連續合格狀態更新
- * - Fail Condition: errorTime / phaseTotalTime >= PHASE_FAIL_ERROR_RATIO (0.35)
- * - Alert Trigger: consecutiveFails >= 2 (且非前 10 秒開局緩衝期)
- * - Unlock Condition: 失敗後連續 2 次 Phase_Pass (consecutivePasses >= 2) 重置 consecutiveFails = 0 並移出排程
- */
-export function evaluateMetricPhaseResult(metricKey, phaseTotalTime, phaseErrorTime, isWarmupBuffer = false) {
+export function evaluateMetricPhaseResult(metricKey, phaseTotalTime, phaseErrorTime, isWarmupBuffer = false, phaseValidTime = null) {
   const train = AppState.training;
   if (!train.alertSchedule || !train.alertSchedule[metricKey]) return null;
 
@@ -237,6 +334,15 @@ export function evaluateMetricPhaseResult(metricKey, phaseTotalTime, phaseErrorT
   if (isWarmupBuffer) {
     entry.lastPhaseResult = isPhaseFail ? 'WARMUP_FAIL_IGNORED' : 'WARMUP_PASS';
     return entry;
+  }
+
+  // 記錄入近 3 週期滾動歷史 (P1-6)
+  if (train.recentPhaseScores && train.recentPhaseScores[metricKey]) {
+    const validT = typeof phaseValidTime === 'number' ? phaseValidTime : Math.max(0, phaseTotalTime - phaseErrorTime);
+    train.recentPhaseScores[metricKey].push({ totalTime: phaseTotalTime, validTime: validT });
+    if (train.recentPhaseScores[metricKey].length > ROLLING_RECENT_PHASES) {
+      train.recentPhaseScores[metricKey].shift();
+    }
   }
 
   if (isPhaseFail) {
@@ -265,79 +371,100 @@ export function evaluateMetricPhaseResult(metricKey, phaseTotalTime, phaseErrorT
   return entry;
 }
 
-/**
- * 於每個呼吸階段結束時呼叫：
- * - INHALE 結束時：評估 inhale 與 shoulder 階段表現
- * - EXHALE 結束時：評估 exhale 與 shoulder 階段表現
- */
-export function evaluateCompletedPhase(finishedPhase, elapsedSeconds = AppState.training.elapsedSeconds) {
+export function evaluateCompletedPhase(finishedPhase, elapsedSeconds = AppState.training.elapsedSeconds, onsetLatencySec = null) {
   const train = AppState.training;
   if (!train.phaseAccum || !train.alertSchedule) return;
 
   const isWarmup = elapsedSeconds < INITIAL_GRACE_SECONDS;
 
   if (finishedPhase === PHASES.INHALE) {
-    evaluateMetricPhaseResult(
+    const res = evaluateMetricPhaseResult(
       'inhale',
       train.phaseAccum.inhale.totalTime,
       train.phaseAccum.inhale.errorTime,
-      isWarmup
+      isWarmup,
+      train.phaseAccum.inhale.validTime
     );
-    train.phaseAccum.inhale.totalTime = 0;
-    train.phaseAccum.inhale.errorTime = 0;
+    if (!isWarmup && res) {
+      train.lastInhalePhasePassed = (res.lastPhaseResult === 'PASS');
+    }
+    train.phaseAccum.inhale = { totalTime: 0, errorTime: 0, validTime: 0 };
 
-    // 若吸氣期間發生明顯聳肩代償，於吸氣結束時即刻評估，不需苦等呼氣結束
     if (train.phaseAccum.shoulder.totalTime > 0.2 &&
         (train.phaseAccum.shoulder.errorTime / train.phaseAccum.shoulder.totalTime) >= PHASE_FAIL_ERROR_RATIO) {
       evaluateMetricPhaseResult(
         'shoulder',
         train.phaseAccum.shoulder.totalTime,
         train.phaseAccum.shoulder.errorTime,
-        isWarmup
+        isWarmup,
+        train.phaseAccum.shoulder.validTime
       );
-      train.phaseAccum.shoulder.totalTime = 0;
-      train.phaseAccum.shoulder.errorTime = 0;
+      train.phaseAccum.shoulder = { totalTime: 0, errorTime: 0, validTime: 0 };
     }
   } else if (finishedPhase === PHASES.EXHALE) {
-    evaluateMetricPhaseResult(
+    const res = evaluateMetricPhaseResult(
       'exhale',
       train.phaseAccum.exhale.totalTime,
       train.phaseAccum.exhale.errorTime,
-      isWarmup
+      isWarmup,
+      train.phaseAccum.exhale.validTime
     );
-    train.phaseAccum.exhale.totalTime = 0;
-    train.phaseAccum.exhale.errorTime = 0;
+    if (!isWarmup && res) {
+      train.lastExhalePhasePassed = (res.lastPhaseResult === 'PASS');
+      // v10.2 P1-5: 慢半拍同步延遲偵測（嘴型其實做到有效噘唇，但起步延遲 > 0.80s）
+      if (typeof onsetLatencySec === 'number' && train.phaseAccum.exhale.validTime >= 0.80) {
+        train.lastExhaleOnsetLatency = onsetLatencySec;
+        train.recentExhaleLatencies.push(onsetLatencySec);
+        if (train.recentExhaleLatencies.length > 3) train.recentExhaleLatencies.shift();
+        train.allExhaleLatencies.push(onsetLatencySec);
+        if (train.recentExhaleLatencies.length >= 2) {
+          const avgLat = train.recentExhaleLatencies.reduce((a, b) => a + b, 0) / train.recentExhaleLatencies.length;
+          train.isPhaseLagged = avgLat > 0.80;
+          if (train.isPhaseLagged) {
+            train.errorTypeCounts.phaseLag = (train.errorTypeCounts.phaseLag || 0) + 1;
+          }
+        }
+      } else if (train.phaseAccum.exhale.validTime < 0.40) {
+        train.isPhaseLagged = false;
+      }
+    }
+    train.phaseAccum.exhale = { totalTime: 0, errorTime: 0, validTime: 0 };
 
     evaluateMetricPhaseResult(
       'shoulder',
       train.phaseAccum.shoulder.totalTime,
       train.phaseAccum.shoulder.errorTime,
-      isWarmup
+      isWarmup,
+      train.phaseAccum.shoulder.validTime
     );
-    train.phaseAccum.shoulder.totalTime = 0;
-    train.phaseAccum.shoulder.errorTime = 0;
+    train.phaseAccum.shoulder = { totalTime: 0, errorTime: 0, validTime: 0 };
   }
 }
 
 /**
- * Fix 3: 根據三層優先規則取得目前最需要提示改善之指標：
- * - Tier 1: 已進入「需要改善排程」(inAlertSchedule && consecutiveFails >= 2)
- * - Tier 2: 當前階段正在持續做錯動作 (realtimeErrorSec >= REALTIME_ERROR_BANNER_SEC)
- * - Tier 3: 累計百分比已跌穿 < 80% (PASSING_SCORE_PCT) 且尚未透過連續 2 次合格解鎖
+ * P0-2 階段對齊（Phase-Aware）三層優先警示排程 + P1-5 慢半拍 + P2-9 氣流靜音提示
  */
 export function getHighestPriorityAlert() {
   const train = AppState.training;
+  const m = AppState.currentMetrics;
   if (!train.alertSchedule) return null;
 
+  const activePhaseKey = train.currentPhase === PHASES.INHALE ? 'inhale' : 'exhale';
+  const oppositePhaseKey = train.currentPhase === PHASES.INHALE ? 'exhale' : 'inhale';
+
+  // 優先使用近 3 週期滾動掌握度，反映最新進步
   const pctMap = {
-    inhale: train.pctInhale ?? 100,
-    exhale: train.pctExhale ?? 100,
-    shoulder: train.pctShoulder ?? 100
+    inhale: train.pctInhaleRecent ?? train.pctInhale ?? 100,
+    exhale: train.pctExhaleRecent ?? train.pctExhale ?? 100,
+    shoulder: train.pctShoulderRecent ?? train.pctShoulder ?? 100
   };
 
-  // Tier 1: 連續階段失敗排程 (Alert Schedule)
-  const activeAlerts = Object.values(train.alertSchedule)
-    .filter(item => item.inAlertSchedule && item.consecutiveFails >= ALERT_TRIGGER_FAILS)
+  const allowedKeys = ['shoulder', activePhaseKey];
+
+  // Tier 1: 當前階段或沉肩之連續失敗排程
+  const activeAlerts = allowedKeys
+    .map(k => train.alertSchedule[k])
+    .filter(item => item && item.inAlertSchedule && item.consecutiveFails >= ALERT_TRIGGER_FAILS)
     .map(item => ({
       ...item,
       pct: pctMap[item.key] ?? 100,
@@ -346,12 +473,8 @@ export function getHighestPriorityAlert() {
 
   if (activeAlerts.length > 0) {
     activeAlerts.sort((a, b) => {
-      if (b.consecutiveFails !== a.consecutiveFails) {
-        return b.consecutiveFails - a.consecutiveFails;
-      }
-      if (a.pct !== b.pct) {
-        return a.pct - b.pct;
-      }
+      if (b.consecutiveFails !== a.consecutiveFails) return b.consecutiveFails - a.consecutiveFails;
+      if (a.pct !== b.pct) return a.pct - b.pct;
       return a.order - b.order;
     });
     const topAlert = activeAlerts[0];
@@ -371,30 +494,43 @@ export function getHighestPriorityAlert() {
       reason: 'REALTIME'
     };
   }
-  if (train.currentPhase === PHASES.INHALE && rtErr.inhale >= REALTIME_ERROR_BANNER_SEC) {
-    const item = train.alertSchedule.inhale;
-    AppState.feedback.latchedModule = 'inhale';
+  if (rtErr[activePhaseKey] >= REALTIME_ERROR_BANNER_SEC) {
+    const item = train.alertSchedule[activePhaseKey];
+    AppState.feedback.latchedModule = activePhaseKey;
     return {
       ...item,
       consecutiveFails: Math.max(1, item.consecutiveFails),
-      pct: pctMap.inhale,
-      reason: 'REALTIME'
-    };
-  }
-  if (train.currentPhase === PHASES.EXHALE && rtErr.exhale >= REALTIME_ERROR_BANNER_SEC) {
-    const item = train.alertSchedule.exhale;
-    AppState.feedback.latchedModule = 'exhale';
-    return {
-      ...item,
-      consecutiveFails: Math.max(1, item.consecutiveFails),
-      pct: pctMap.exhale,
+      pct: pctMap[activePhaseKey],
       reason: 'REALTIME'
     };
   }
 
-  // Tier 3: 卡片累計百分比 < 80% 且尚未連續 2 次合格解鎖 (避免卡片變紅「需要改善」但底部橫幅卻顯示「做得非常好」)
-  const lowPctAlerts = Object.values(train.alertSchedule)
-    .filter(item => (pctMap[item.key] ?? 100) < PASSING_SCORE_PCT && !item.unlockedWhileLowPct)
+  // P2-9: 本機麥克風氣流靜音提示 (呼氣嘴型合格但持續 >= 1.5s 無氣流聲)
+  if (train.currentPhase === PHASES.EXHALE &&
+      AppState.micAirflowEnabled &&
+      (m.exhaleSilentAirflowSec || 0) >= SILENT_AIRFLOW_WARN_SEC) {
+    AppState.feedback.latchedModule = 'exhale';
+    return {
+      ...train.alertSchedule.exhale,
+      pct: pctMap.exhale,
+      reason: 'SILENT_AIRFLOW'
+    };
+  }
+
+  // P1-5: 慢半拍同步延遲專屬提示 (嘴型其實做得好，只是起步慢了 > 0.8s)
+  if (train.currentPhase === PHASES.EXHALE && train.isPhaseLagged) {
+    AppState.feedback.latchedModule = 'exhale';
+    return {
+      ...train.alertSchedule.exhale,
+      pct: pctMap.exhale,
+      reason: 'PHASE_LAG'
+    };
+  }
+
+  // Tier 3: 當前階段或沉肩之近 3 週期百分比 < 80% 且尚未連續 2 次合格解鎖
+  const lowPctAlerts = allowedKeys
+    .map(k => train.alertSchedule[k])
+    .filter(item => item && (pctMap[item.key] ?? 100) < PASSING_SCORE_PCT && !item.unlockedWhileLowPct)
     .map(item => ({
       ...item,
       consecutiveFails: Math.max(1, item.consecutiveFails),
@@ -410,6 +546,17 @@ export function getHighestPriorityAlert() {
     const topLow = lowPctAlerts[0];
     AppState.feedback.latchedModule = topLow.key;
     return topLow;
+  }
+
+  // 溫和跨階段預告：若當前階段無誤，但另一階段仍在排程中，顯示不矛盾的「預備」提示
+  const oppItem = train.alertSchedule[oppositePhaseKey];
+  if (oppItem && (oppItem.inAlertSchedule || ((pctMap[oppositePhaseKey] ?? 100) < PASSING_SCORE_PCT && !oppItem.unlockedWhileLowPct))) {
+    AppState.feedback.latchedModule = oppositePhaseKey;
+    return {
+      ...oppItem,
+      pct: pctMap[oppositePhaseKey] ?? 100,
+      reason: 'ANTICIPATORY'
+    };
   }
 
   AppState.feedback.latchedModule = null;

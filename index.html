@@ -3,18 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>舒呼(SootheBreath) 呼吸復康訓練 (v10.1)</title>
+  <title>舒呼(SootheBreath) 呼吸復康訓練 (v10.2)</title>
   
   <!-- PWA Settings -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#4DB6AC">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="舒呼(SootheBreath) 呼吸復康訓練 v10.1">
+  <meta name="apple-mobile-web-app-title" content="舒呼(SootheBreath) 呼吸復康訓練 v10.2">
   
   <!-- Tailwind CSS Play CDN v3.4 -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Three.js r128 for v10.1 3D Interactive Mode (Pinwheel & Dandelion) -->
+  <!-- Three.js r128 for v10.2 3D Interactive Mode (Pinwheel & Dandelion) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script>
     if (typeof tailwind !== 'undefined') {
@@ -43,7 +43,7 @@
   </script>
   
   <!-- Style Sheet (with v=10.1 cache buster + inline critical styles) -->
-  <link rel="stylesheet" href="style.css?v=10.1">
+  <link rel="stylesheet" href="style.css?v=10.2">
   <style>
 :root {
   --inhale-color: #4DB6AC;
@@ -78,7 +78,7 @@ html, body {
       <div>
         <h1 class="font-extrabold text-base md:text-lg text-slate-800 leading-tight flex items-center gap-2">
           舒呼(SootheBreath) 呼吸復康訓練
-          <span class="hidden sm:inline-block text-xs px-2.5 py-0.5 rounded-full bg-[#4DB6AC]/15 text-teal-800 border border-[#4DB6AC]/30 font-bold">PWA v10.1</span>
+          <span class="hidden sm:inline-block text-xs px-2.5 py-0.5 rounded-full bg-[#4DB6AC]/15 text-teal-800 border border-[#4DB6AC]/30 font-bold">PWA v10.2</span>
         </h1>
       </div>
     </div>
@@ -474,6 +474,12 @@ html, body {
             <span id="label-voice-toggle">人聲：開啟</span>
           </button>
 
+          <!-- v10.2 P2-9: Optional local-only mic airflow detector -->
+          <button id="btn-toggle-mic" type="button" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-300 shadow-xs transition active:scale-95 cursor-pointer flex items-center gap-1" title="選配本機端吹氣氣流偵測（絕不錄音或上傳）">
+            <span id="icon-mic-toggle">🎙️</span>
+            <span id="label-mic-toggle">氣流偵測：關</span>
+          </button>
+
           <button id="btn-train-recalibrate" type="button" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 shadow-xs transition active:scale-95 cursor-pointer flex items-center gap-1">
             <span>🔄</span>
             <span>重校準</span>
@@ -547,6 +553,7 @@ html, body {
                   </div>
 
                   <div class="flex items-center gap-1.5 pointer-events-auto">
+                    <button id="btn-interactive-difficulty" type="button" class="glass-pill rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-bold text-emerald-200 hover:text-white transition-all cursor-pointer active:scale-95" title="切換互動模式難度（入門：呼氣即吹；進階：吸呼連貫）">🌱 入門：呼氣即吹</button>
                     <button id="music-toggle-btn" type="button" aria-label="切換背景音樂與音效" class="glass-pill rounded-full px-2.5 py-1 flex items-center gap-1 text-[11px] sm:text-xs font-medium text-slate-100 hover:text-white transition-all cursor-pointer active:scale-95">
                       <svg id="icon-sound-on" class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
@@ -563,6 +570,9 @@ html, body {
 
                 <!-- Bottom Motion-Triggered Blowing Status Bar -->
                 <div class="absolute bottom-0 inset-x-0 z-10 pb-2.5 sm:pb-3.5 pt-2 px-3 flex flex-col items-center justify-end pointer-events-none">
+                  <div id="interactive-blow-hint" class="hidden mb-1.5 px-3 py-1 rounded-full bg-amber-500/95 text-white text-[11px] font-extrabold shadow-md">
+                    🌬️ 先閉口用鼻吸氣，下一口就能吹動風車！
+                  </div>
                   <div id="speed-meter-wrap" class="w-44 sm:w-56 h-1.5 bg-slate-900/45 rounded-full overflow-hidden mb-1.5 opacity-0 transition-opacity duration-300 border border-white/20">
                     <div id="speed-meter-bar" class="h-full w-0 bg-gradient-to-r from-amber-400 via-emerald-400 to-sky-400 rounded-full transition-none"></div>
                   </div>
@@ -631,7 +641,7 @@ html, body {
               <div class="flex items-center space-x-2.5">
                 <div class="w-9 h-9 rounded-xl bg-white flex items-center justify-center text-lg shadow-2xs">🫁</div>
                 <div>
-                  <div class="text-xs text-slate-600 font-bold">呼吸速率</div>
+                  <div class="text-xs text-slate-600 font-bold">節奏同步率</div>
                   <div id="text-rr-state" class="text-xs md:text-sm font-extrabold text-[#2E7D32]">合格達標</div>
                 </div>
               </div>
@@ -712,6 +722,15 @@ html, body {
           </div>
         </div>
 
+        <!-- v10.2 P2-10: Actionable Coaching Prescription Card -->
+        <div id="sum-coaching-box" class="bg-teal-50/85 border border-teal-200 rounded-2xl p-4 flex items-start gap-3 shadow-xs">
+          <div class="text-xl shrink-0 mt-0.5">🎯</div>
+          <div class="text-left space-y-0.5">
+            <div class="text-xs font-extrabold text-teal-900">下次練習首要重點建議</div>
+            <p id="sum-coaching-text" class="text-xs md:text-sm text-slate-700 leading-relaxed font-semibold">分析本次練習重點中...</p>
+          </div>
+        </div>
+
         <div class="flex flex-col sm:flex-row gap-3 pt-2">
           <button id="btn-export-csv" type="button" class="flex-1 py-3.5 px-4 rounded-xl bg-[#4DB6AC] hover:bg-[#3d9c92] text-white font-extrabold text-sm transition shadow-md flex items-center justify-center gap-2 cursor-pointer">
             📥 下載匿名 CSV 臨床報表
@@ -743,7 +762,7 @@ html, body {
   <!-- Bottom Version Number Remark Footer (v10.1) -->
   <!-- ========================================== -->
   <footer id="app-version-footer" class="w-full py-1.5 px-4 text-center text-xs font-bold text-slate-500 bg-white/85 border-t border-teal-100/80 shrink-0 z-20">
-    舒呼 (SootheBreath) 呼吸復康訓練系統 · 版本備註 (Version)：v10.1
+    舒呼 (SootheBreath) 呼吸復康訓練系統 · 版本備註 (Version)：v10.2
   </footer>
 
   <!-- ========================================== -->
@@ -872,6 +891,31 @@ html, body {
         <input id="dbg-range-shoulder-max" type="range" min="0.04" max="0.28" step="0.01" value="0.12" class="w-full">
       </div>
 
+      <div class="pt-2 border-t border-slate-200 space-y-2.5">
+        <h5 class="text-[11px] font-bold text-teal-700 uppercase tracking-wider">v10.2 2D 幾何核心閾值 (Geometry Thresholds)</h5>
+        <div class="space-y-1">
+          <div class="flex justify-between text-xs text-slate-700 font-medium">
+            <span>呼氣外嘴角收窄目標 (mwrExhaleTarget)</span>
+            <span id="dbg-lbl-mwr-target" class="font-mono text-[#2E7D32] font-bold">0.88</span>
+          </div>
+          <input id="dbg-range-mwr-target" type="range" min="0.80" max="0.93" step="0.01" value="0.88" class="w-full">
+        </div>
+        <div class="space-y-1">
+          <div class="flex justify-between text-xs text-slate-700 font-medium">
+            <span>吸氣閉口寬容區上限 (noiInhalePassMax)</span>
+            <span id="dbg-lbl-noi-in-max" class="font-mono text-[#2E7D32] font-bold">22%</span>
+          </div>
+          <input id="dbg-range-noi-in-max" type="range" min="0.14" max="0.30" step="0.01" value="0.22" class="w-full">
+        </div>
+        <div class="space-y-1">
+          <div class="flex justify-between text-xs text-slate-700 font-medium">
+            <span>呼氣外唇圓潤提升比 (olarRatioTarget)</span>
+            <span id="dbg-lbl-olar-target" class="font-mono text-[#2E7D32] font-bold">1.18x</span>
+          </div>
+          <input id="dbg-range-olar-target" type="range" min="1.10" max="1.35" step="0.01" value="1.18" class="w-full">
+        </div>
+      </div>
+
       <button id="btn-reset-thresholds" type="button" class="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-200 transition cursor-pointer">
         🔄 恢復預設推薦閾值
       </button>
@@ -918,16 +962,16 @@ html, body {
     if ('caches' in window) {
       caches.keys().then(keys => {
         keys.forEach(k => {
-          if (k !== 'soothebreath-v10.1.0') caches.delete(k).catch(() => {});
+          if (k !== 'soothebreath-v10.2.0') caches.delete(k).catch(() => {});
         });
       });
     }
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js?v=10.1')
+        navigator.serviceWorker.register('sw.js?v=10.2')
           .then(reg => {
             reg.update();
-            console.log('舒呼 SootheBreath PWA Service Worker v10.1 registered:', reg.scope);
+            console.log('舒呼 SootheBreath PWA Service Worker v10.2 registered:', reg.scope);
           })
           .catch(err => console.warn('PWA Service Worker registration failed:', err));
       });
@@ -935,6 +979,6 @@ html, body {
   </script>
 
   <!-- Load ES6 Modular JavaScript Application Entry Point -->
-  <script type="module" src="./app.js?v=10.1"></script>
+  <script type="module" src="./app.js?v=10.2"></script>
 </body>
 </html>

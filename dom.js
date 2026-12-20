@@ -1,5 +1,5 @@
 /**
- * 舒呼(SootheBreath) v10.1 ES6 Module — dom.js
+ * 舒呼(SootheBreath) v10.2 ES6 Module — dom.js
  * DOM 元素快取與非阻塞式提示通知 (DOM Element References & Toast Utility)
  */
 
@@ -113,6 +113,9 @@ export function cacheDomElements() {
     btnToggleVoice: document.getElementById('btn-toggle-voice'),
     iconVoiceToggle: document.getElementById('icon-voice-toggle'),
     labelVoiceToggle: document.getElementById('label-voice-toggle'),
+    btnToggleMic: document.getElementById('btn-toggle-mic'),
+    iconMicToggle: document.getElementById('icon-mic-toggle'),
+    labelMicToggle: document.getElementById('label-mic-toggle'),
     btnTrainRecalibrate: document.getElementById('btn-train-recalibrate'),
 
     // 呼吸節奏球、真人示範與 3D 互動模式 (風車 / 蒲公英) 元件
@@ -136,6 +139,8 @@ export function cacheDomElements() {
     statusText: document.getElementById('status-text'),
     modePinwheelBtn: document.getElementById('mode-pinwheel-btn'),
     modeDandelionBtn: document.getElementById('mode-dandelion-btn'),
+    btnInteractiveDifficulty: document.getElementById('btn-interactive-difficulty'),
+    interactiveBlowHint: document.getElementById('interactive-blow-hint'),
     musicToggleBtn: document.getElementById('music-toggle-btn'),
     iconSoundOn: document.getElementById('icon-sound-on'),
     iconSoundOff: document.getElementById('icon-sound-off'),
@@ -180,6 +185,8 @@ export function cacheDomElements() {
     sumPlbAcc: document.getElementById('sum-plb-acc'),
     sumShoulderAcc: document.getElementById('sum-shoulder-acc'),
     sumGrade: document.getElementById('sum-grade'),
+    sumCoachingBox: document.getElementById('sum-coaching-box'),
+    sumCoachingText: document.getElementById('sum-coaching-text'),
     listHistory: document.getElementById('list-history'),
 
     // 調試面板
@@ -213,6 +220,12 @@ export function cacheDomElements() {
     dbgLblFunnelMin: document.getElementById('dbg-lbl-funnel-min'),
     dbgRangeShoulderMax: document.getElementById('dbg-range-shoulder-max'),
     dbgLblShoulderMax: document.getElementById('dbg-lbl-shoulder-max'),
+    dbgRangeMwrTarget: document.getElementById('dbg-range-mwr-target'),
+    dbgLblMwrTarget: document.getElementById('dbg-lbl-mwr-target'),
+    dbgRangeNoiInMax: document.getElementById('dbg-range-noi-in-max'),
+    dbgLblNoiInMax: document.getElementById('dbg-lbl-noi-in-max'),
+    dbgRangeOlarTarget: document.getElementById('dbg-range-olar-target'),
+    dbgLblOlarTarget: document.getElementById('dbg-lbl-olar-target'),
     btnResetThresholds: document.getElementById('btn-reset-thresholds'),
 
     // 相機錯誤 Modal
