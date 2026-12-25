@@ -30,7 +30,7 @@ export const PHASES = {
   EXHALE: 'EXHALE'
 };
 
-export const LAST_CALIB_STORAGE_KEY = 'soothebreath_saved_calib_v10_3';
+export const LAST_CALIB_STORAGE_KEY = 'soothebreath_saved_calib_v10_4';
 
 // 預設臨床推薦閾值 (Default Clinical Thresholds — 用於初始化與「恢復預設推薦閾值」)
 export const DEFAULT_THRESHOLDS = {
@@ -188,6 +188,12 @@ export const OCCLUSION_HOLD_MAX_SEC = 0.30;      // v10: 有效唇柱為 0 時�
 export const OCCLUSION_RECOVERY_TICKS = 6;       // v10: 遮擋恢復後 6 幀 (300ms) 漸進 EMA 平滑過渡
 export const MOMENTUM_RECOVERY_PAUSE_TICKS = 4;  // v10: 遮擋恢復後首 4 幀 (200ms) 暫停動量豁免防暴衝
 
+// v10.4: 獨立自主節奏互動模式 (Self-Paced Interactive Mode) 週期偵測常數
+export const SELF_PACED_MIN_INHALE_SEC = 0.60;   // 判定有效吸氣最短時間 (秒)
+export const SELF_PACED_MIN_EXHALE_SEC = 0.80;   // 判定完整呼氣週期最短有效噘唇時間 (秒)
+export const SELF_PACED_IDLE_PAUSE_SEC = 8.0;    // 長停頓上限 (秒)：超過 8 秒無呼氣即暫停累計吸氣計時與分數
+export const SELF_PACED_EXHALE_RELEASE_SEC = 0.25; // 呼氣結束唇部放鬆防抖時間 (秒)
+
 // 確保 MediaPipe 視訊時間戳嚴格遞增
 let lastVideoTimestamp = 0;
 export function getNextTimestamp() {
@@ -252,6 +258,7 @@ export const AppState = {
   totalDuration: 120,
   privacyMode: 'privacy_mesh', // 'mirror' | 'privacy_mesh' | 'minimalist'
   lastNonInteractivePrivacyMode: 'privacy_mesh',
+  sessionMode: 'guided',       // v10.4: 'guided' (節奏引導模式) | 'interactive' (獨立自主節奏互動模式，訓練中不可互換)
   displayMode: 'balloon',      // 'balloon' | 'human' | 'interactive'
   lastNonInteractiveDisplayMode: 'balloon',
   humanGender: 'male',
@@ -471,6 +478,21 @@ export const AppState = {
     lastExhaleOnsetLatency: 0,
     isPhaseLagged: false,
 
+    // v10.4: 獨立自主節奏互動模式 (Self-Paced Interactive Mode) 狀態機
+    selfPaced: {
+      state: 'WAITING_INHALE', // 'WAITING_INHALE' | 'INHALE_ACTIVE' | 'INHALE_IDLE' | 'EXHALE_ACTIVE'
+      inhaleElapsed: 0,
+      inhaleValidSec: 0,
+      inhaleQualified: false,
+      isIdlePaused: false,
+      exhaleConfirmSec: 0,
+      exhaleElapsed: 0,
+      exhaleValidSec: 0,
+      exhaleReleaseSec: 0,
+      lastCycleIe: null,
+      meanIe: null
+    },
+
     errorTypeCounts: {
       prematurePucker: 0,
       mouthOpen: 0,
@@ -541,3 +563,7 @@ export const AppState = {
     speechSynthesisVoice: null
   }
 };
+
+export function isSelfPacedInteractiveMode() {
+  return AppState.sessionMode === 'interactive' || AppState.displayMode === 'interactive';
+}

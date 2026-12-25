@@ -22,10 +22,15 @@ import {
   UI_THROTTLE_MS,
   EXHALE_BLOW_CONFIRM_SEC,
   EXHALE_BLOW_CUTOFF_SEC,
+  SELF_PACED_MIN_INHALE_SEC,
+  SELF_PACED_MIN_EXHALE_SEC,
+  SELF_PACED_IDLE_PAUSE_SEC,
+  SELF_PACED_EXHALE_RELEASE_SEC,
   getNextTimestamp,
   clampVal,
   roundTo,
-  AppState
+  AppState,
+  isSelfPacedInteractiveMode
 } from './state.js';
 import { dom } from './dom.js';
 import { initMediaPipeVision } from './vision.js';
@@ -76,9 +81,27 @@ const domCache = {
   timerLeft: '',
   cycleCount: -1,
   phaseHint: '',
+  pillPhaseText: '',
+  pillPhaseClass: '',
   lastUiUpdateTs: 0,
   lastDebugUpdateTs: 0
 };
+
+function resetSelfPacedState() {
+  AppState.training.selfPaced = {
+    state: 'WAITING_INHALE',
+    inhaleElapsed: 0,
+    inhaleValidSec: 0,
+    inhaleQualified: false,
+    isIdlePaused: false,
+    exhaleConfirmSec: 0,
+    exhaleElapsed: 0,
+    exhaleValidSec: 0,
+    exhaleReleaseSec: 0,
+    lastCycleIe: null,
+    meanIe: null
+  };
+}
 
 // ============================================================================
 // 10. 實時訓練主迴圈與四大百分比指標 (Section C: STATE_TRAINING)
@@ -122,8 +145,9 @@ export async function runTrainingSequence() {
   AppState.ema.occlusionRecoveryTicks = 0;
   AppState.ema.momentumPauseTicks = 0;
   AppState.ema.prevValidCols = 3;
+  const isSelfPaced = isSelfPacedInteractiveMode();
   AppState.training.currentPhase = PHASES.INHALE;
-  AppState.training.cycleIndex = 1;
+  AppState.training.cycleIndex = isSelfPaced ? 0 : 1;
   AppState.training.inhaleGraceCycleTriggered = -1;
   AppState.training.inhaleEntryTimestamp = 0;
   AppState.training.inhaleGraceCompleted = false;
@@ -142,9 +166,10 @@ export async function runTrainingSequence() {
   AppState.training.isInteractiveBlowing = false;
   AppState.training.exhaleValidHoldSec = 0;
   AppState.training.exhaleInvalidCutoffSec = 0;
-  AppState.training.avgRR = targetRR;
+  AppState.training.avgRR = isSelfPaced ? 0 : targetRR;
   AppState.training.isWarmingUp = true;
   AppState.training.phaseFirstValidTs = 0;
+  resetSelfPacedState();
   AppState.currentMetrics.inhaleErrorType = 'NONE';
   AppState.currentMetrics.exhaleErrorType = 'NONE';
   AppState.currentMetrics.airflowLevel = 0;
@@ -154,6 +179,8 @@ export async function runTrainingSequence() {
   domCache.timerLeft = '';
   domCache.cycleCount = -1;
   domCache.phaseHint = '';
+  domCache.pillPhaseText = '';
+  domCache.pillPhaseClass = '';
   domCache.lastUiUpdateTs = 0;
   domCache.lastDebugUpdateTs = 0;
 
@@ -178,7 +205,16 @@ export async function runTrainingSequence() {
   syncCanvasDimensions();
   window.addEventListener('resize', syncCanvasDimensions);
 
-  triggerPhaseSwitch(PHASES.INHALE);
+  if (isSelfPaced) {
+    // v10.4: 獨立自主節奏互動模式 — 確保完全零語音口令，不啟動預設吸呼計時切換
+    if (typeof window !== 'undefined' && ('speechSynthesis' in window)) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+    if (dom.interactiveBlowHint) dom.interactiveBlowHint.classList.add('hidden');
+    updateSelfPacedVisualUI();
+  } else {
+    triggerPhaseSwitch(PHASES.INHALE);
+  }
   updateLiveRespiratoryRate(now);
   renderIndicatorCards();
 
@@ -303,12 +339,35 @@ export function applyDisplayModeStyles() {
   if (dom.btnInteractivePinwheel) dom.btnInteractivePinwheel.className = interObj === 'pinwheel' ? idleActive : idleInactive;
   if (dom.btnInteractiveDandelion) dom.btnInteractiveDandelion.className = interObj === 'dandelion' ? idleActive : idleInactive;
 
+  // v10.4: 獨立自主節奏互動模式隔離控制 — 主畫面隱藏預設 BPM/I:E，訓練頁嚴格禁止模式互換並隱藏語音與難度切換
+  if (dom.wrapperGuidedPacing) {
+    dom.wrapperGuidedPacing.classList.toggle('hidden', isInteractive);
+  }
+  if (dom.wrapperSelfPacedInfo) {
+    dom.wrapperSelfPacedInfo.classList.toggle('hidden', !isInteractive);
+  }
+  if (dom.groupTrainGuidingSwitcher) {
+    dom.groupTrainGuidingSwitcher.classList.toggle('hidden', isInteractive);
+  }
+  if (dom.btnToggleVoice) {
+    dom.btnToggleVoice.classList.toggle('hidden', isInteractive);
+  }
+  if (dom.btnInteractiveDifficulty) {
+    dom.btnInteractiveDifficulty.classList.toggle('hidden', isInteractive);
+  }
+  if (dom.labelCyclePrefix) {
+    dom.labelCyclePrefix.textContent = isInteractive ? '已測週期' : '週期';
+  }
+  if (dom.labelRrTitle) {
+    dom.labelRrTitle.textContent = isInteractive ? '自主呼吸節律' : '節奏同步率';
+  }
+
   const trainActive = "px-2.5 py-1 rounded-lg text-xs font-bold bg-[#2E7D32] text-white shadow-sm transition cursor-pointer";
   const trainInactive = "px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-600 transition cursor-pointer";
   if (dom.btnTrainBalloon) dom.btnTrainBalloon.className = isBalloon ? trainActive : trainInactive;
   if (dom.btnTrainMale) dom.btnTrainMale.className = (isHuman && gender === 'male') ? trainActive : trainInactive;
   if (dom.btnTrainFemale) dom.btnTrainFemale.className = (isHuman && gender === 'female') ? trainActive : trainInactive;
-  if (dom.btnTrainInteractive) dom.btnTrainInteractive.className = isInteractive ? trainActive : trainInactive;
+  if (dom.btnTrainInteractive) dom.btnTrainInteractive.classList.add('hidden');
 
   const imgPair = HUMAN_IMAGES[gender] || HUMAN_IMAGES.male;
   if (dom.imgHumanInhale && dom.imgHumanInhale.getAttribute('src') !== imgPair.inhale) {
@@ -465,6 +524,29 @@ export function trainingInferenceLoop() {
 // ----------------------------------------------------------------------------
 export function updateLiveRespiratoryRate(now) {
   const train = AppState.training;
+
+  // v10.4: 自主節奏互動模式依實測完成週期計算平均呼吸頻率，未完成首週期前顯示 "--"
+  if (isSelfPacedInteractiveMode()) {
+    if (train.cyclesHistory.length === 0) {
+      train.avgRR = 0;
+      if (dom.valLiveRr && dom.valLiveRr.textContent !== '--') {
+        dom.valLiveRr.textContent = '--';
+      }
+      return;
+    }
+    const recentCycles = train.cyclesHistory.slice(-4);
+    const totalRecentDuration = recentCycles.reduce((acc, c) => acc + (c.cycleDuration || 6.0), 0);
+    const liveAvgRR = (recentCycles.length / Math.max(1.0, totalRecentDuration)) * 60;
+    train.avgRR = liveAvgRR;
+    if (dom.valLiveRr) {
+      const nextRr = liveAvgRR.toFixed(1);
+      if (dom.valLiveRr.textContent !== nextRr) {
+        dom.valLiveRr.textContent = nextRr;
+      }
+    }
+    return;
+  }
+
   const targetCycleSec = AppState.inhaleTarget + AppState.exhaleTarget;
   const targetRR = AppState.targetBpm;
 
@@ -620,6 +702,17 @@ export function processFrameDetections(
     poseValidForZ: m.poseValidForZ,
     isCurrentlyBlowing: train.isInteractiveBlowing
   };
+
+  // v10.4: 獨立自主節奏互動模式分支（以唇部動作自動偵測吸呼週期，不比對預設節拍器）
+  if (isSelfPacedInteractiveMode()) {
+    processSelfPacedInteractiveFrame(now, dt, m, v10MetricsObj, isShoulderRelaxed, shoulderScore);
+    if (now - domCache.lastUiUpdateTs >= UI_THROTTLE_MS || domCache.lastUiUpdateTs === 0) {
+      domCache.lastUiUpdateTs = now;
+      renderIndicatorCards();
+    }
+    evaluateStickyPriorityFeedback(true);
+    return;
+  }
 
   // Fix 2: 先計算未經動量豁免之真實基礎動作分數與細分錯誤類型
   const rawInhaleMotionScore = getInhaleScore(m.lar, m.jawOpen, v10MetricsObj);
@@ -805,9 +898,315 @@ export function processFrameDetections(
 }
 
 // ----------------------------------------------------------------------------
-// P1-2: 節奏球 / 真人示範 / 3D 互動模式推進 (互動模式下跳過隱藏氣球之 DOM 重排)
+// v10.4: 獨立自主節奏互動模式狀態機 (Self-Paced Interactive Cycle Detector)
+// ----------------------------------------------------------------------------
+function updateSelfPacedVisualUI() {
+  const train = AppState.training;
+  const sp = train.selfPaced || {};
+  let pillText = '偵測到：閉口吸氣中';
+  let pillCls = 'px-3.5 py-1.5 rounded-xl font-bold text-xs md:text-sm bg-[#4DB6AC] text-white shadow-sm';
+  let hintText = '👃 自主節奏：閉口由鼻吸氣 · 雙肩保持下沉';
+
+  if (sp.state === 'EXHALE_ACTIVE') {
+    pillText = train.isInteractiveBlowing ? '偵測到：噘唇呼氣 (吹風中)' : '偵測到：噘唇呼氣';
+    pillCls = 'px-3.5 py-1.5 rounded-xl font-bold text-xs md:text-sm bg-[#FF7043] text-white shadow-sm';
+    hintText = train.isInteractiveBlowing
+      ? '🌬️ 吹動中！均勻慢呼，放鬆嘴唇即完成一週期'
+      : '🌬️ 保持雙肩放鬆並維持噘唇慢呼';
+  } else if (sp.state === 'INHALE_IDLE') {
+    pillText = '自主待機中 (等待下一次呼吸)';
+    pillCls = 'px-3.5 py-1.5 rounded-xl font-bold text-xs md:text-sm bg-slate-500 text-white shadow-sm';
+    hintText = '🌿 自主節奏：準備好時先閉口鼻吸，再噘唇慢慢吹氣';
+  } else if (sp.state === 'INHALE_ACTIVE' && sp.inhaleQualified) {
+    pillText = '偵測到：吸氣達標 (可開始噘唇吹氣)';
+    pillCls = 'px-3.5 py-1.5 rounded-xl font-bold text-xs md:text-sm bg-[#2E7D32] text-white shadow-sm';
+    hintText = '✅ 已偵測有效鼻吸 · 現在噘唇吹氣即可實時吹動！';
+  }
+
+  if (dom.pillPhase) {
+    if (domCache.pillPhaseText !== pillText) {
+      domCache.pillPhaseText = pillText;
+      dom.pillPhase.textContent = pillText;
+    }
+    if (domCache.pillPhaseClass !== pillCls) {
+      domCache.pillPhaseClass = pillCls;
+      dom.pillPhase.className = pillCls;
+    }
+  }
+  if (dom.pacerPhaseHint && domCache.phaseHint !== hintText) {
+    domCache.phaseHint = hintText;
+    dom.pacerPhaseHint.textContent = hintText;
+  }
+}
+
+export function finalizeSelfPacedCycle(now = performance.now()) {
+  const train = AppState.training;
+  const sp = train.selfPaced;
+  if (!sp) return;
+
+  const activeInhaleSec = Math.max(0.5, Math.min(sp.inhaleElapsed, SELF_PACED_IDLE_PAUSE_SEC));
+  const activeExhaleSec = Math.max(0.5, sp.exhaleValidSec);
+  const rawExhaleDur = Math.max(activeExhaleSec, sp.exhaleElapsed - sp.exhaleReleaseSec);
+  const effectiveCycleDuration = Math.max(1.5, activeInhaleSec + rawExhaleDur);
+  const achievedIeRatio = roundTo(activeExhaleSec / activeInhaleSec, 2);
+  const cycleRR = 60 / effectiveCycleDuration;
+
+  const nextCycleNum = train.cyclesHistory.length + 1;
+  train.cycleIndex = nextCycleNum;
+
+  train.cyclesHistory.push({
+    cycle: nextCycleNum,
+    tInActual: activeInhaleSec,
+    tExActual: activeExhaleSec,
+    achievedIe: achievedIeRatio,
+    targetIe: null,
+    softTransitionCompleted: false,
+    cycleDuration: effectiveCycleDuration,
+    cycleRR: cycleRR,
+    avgRR: cycleRR,
+    cycleSyncScore: null,
+    selfPaced: true
+  });
+
+  updateLiveRespiratoryRate(now);
+  train.cyclesHistory[train.cyclesHistory.length - 1].avgRR = train.avgRR;
+
+  sp.lastCycleIe = achievedIeRatio;
+  const sumIe = train.cyclesHistory.reduce((acc, c) => acc + (c.achievedIe || 0), 0);
+  sp.meanIe = roundTo(sumIe / train.cyclesHistory.length, 2);
+}
+
+function processSelfPacedInteractiveFrame(now, dt, m, v10MetricsObj, isShoulderRelaxed, shoulderScore) {
+  const train = AppState.training;
+  if (!train.selfPaced) resetSelfPacedState();
+  const sp = train.selfPaced;
+
+  const selfPacedInhaleMetrics = { ...v10MetricsObj, skipPrematurePucker: true };
+  const rawInhaleMotionScore = getInhaleScore(m.lar, m.jawOpen, selfPacedInhaleMetrics);
+  const rawExhaleMotionScore = getExhaleScore(m.lar, m.mouthPucker, m.mouthFunnel, v10MetricsObj);
+
+  const isExhalePoseNow = rawExhaleMotionScore >= 0.70;
+  const isWideOpenNow =
+    (typeof m.lar === 'number' && m.lar > THRESHOLDS.larExhaleWideErr) ||
+    (typeof m.noiCenter === 'number' && m.noiCenter > (THRESHOLDS.noiExhaleWideErr ?? 0.55));
+  const isInhalePoseNow = !isExhalePoseNow && rawInhaleMotionScore >= 0.70;
+
+  let inhaleScore = applyActionMomentumExemption(
+    PHASES.INHALE,
+    rawInhaleMotionScore,
+    m.deltaLar,
+    m.deltaMouthPucker,
+    { deltaNoi: m.deltaNoi, deltaMwr: m.deltaMwr }
+  );
+  let exhaleScore = applyActionMomentumExemption(
+    PHASES.EXHALE,
+    rawExhaleMotionScore,
+    m.deltaLar,
+    m.deltaMouthPucker,
+    { deltaNoi: m.deltaNoi, deltaMwr: m.deltaMwr }
+  );
+
+  let shouldAccumulateScore = true;
+  let accumPhase = PHASES.INHALE;
+  let accumInhaleScore = inhaleScore;
+  let accumExhaleScore = exhaleScore;
+
+  if (sp.state === 'EXHALE_ACTIVE') {
+    train.currentPhase = PHASES.EXHALE;
+    accumPhase = PHASES.EXHALE;
+    sp.exhaleElapsed += dt;
+
+    // 選配本機端麥克風氣流偵測與 3D 風速調控
+    const airflowSample = sampleMicAirflow();
+    m.airflowLevel = airflowSample.level;
+    m.isAirflowDetected = airflowSample.isBlowing;
+    if (airflowSample.enabled) {
+      if (isExhalePoseNow && !airflowSample.isBlowing) {
+        m.exhaleSilentAirflowSec = (m.exhaleSilentAirflowSec || 0) + dt;
+      } else {
+        m.exhaleSilentAirflowSec = 0;
+      }
+      setInteractiveAirflowIntensity(airflowSample.isBlowing ? airflowSample.level : 0.15);
+    } else {
+      m.exhaleSilentAirflowSec = 0;
+      setInteractiveAirflowIntensity(null);
+    }
+
+    if (isExhalePoseNow) {
+      sp.exhaleValidSec += dt;
+      sp.exhaleReleaseSec = 0;
+      if (isShoulderRelaxed && shoulderScore >= 0.70) {
+        train.exhaleInvalidCutoffSec = 0;
+        if (!train.isInteractiveBlowing && sp.inhaleQualified) {
+          train.isInteractiveBlowing = true;
+          startInteractiveBlowing();
+        }
+      } else {
+        train.exhaleInvalidCutoffSec = (train.exhaleInvalidCutoffSec || 0) + dt;
+        if (train.isInteractiveBlowing && train.exhaleInvalidCutoffSec >= EXHALE_BLOW_CUTOFF_SEC) {
+          train.isInteractiveBlowing = false;
+          stopInteractiveBlowing();
+        }
+      }
+    } else if (isWideOpenNow) {
+      sp.exhaleReleaseSec = 0;
+      train.exhaleInvalidCutoffSec = (train.exhaleInvalidCutoffSec || 0) + dt;
+      if (train.isInteractiveBlowing && train.exhaleInvalidCutoffSec >= EXHALE_BLOW_CUTOFF_SEC) {
+        train.isInteractiveBlowing = false;
+        stopInteractiveBlowing();
+      }
+    } else {
+      // 唇部放鬆：防抖 0.25s 後結束呼氣並判定是否完成一個完整吸呼週期
+      sp.exhaleReleaseSec += dt;
+      train.exhaleInvalidCutoffSec = (train.exhaleInvalidCutoffSec || 0) + dt;
+      if (train.isInteractiveBlowing && train.exhaleInvalidCutoffSec >= EXHALE_BLOW_CUTOFF_SEC) {
+        train.isInteractiveBlowing = false;
+        stopInteractiveBlowing();
+      }
+      // 呼氣尾段正常放鬆嘴唇的 0.25s 過渡不扣呼氣分
+      accumExhaleScore = 1.0;
+
+      if (sp.exhaleReleaseSec >= SELF_PACED_EXHALE_RELEASE_SEC) {
+        if (train.isInteractiveBlowing) {
+          train.isInteractiveBlowing = false;
+          stopInteractiveBlowing();
+        }
+        evaluateCompletedPhase(PHASES.EXHALE, train.elapsedSeconds, null);
+        if (sp.inhaleQualified && sp.exhaleValidSec >= SELF_PACED_MIN_EXHALE_SEC) {
+          finalizeSelfPacedCycle(now);
+        }
+        sp.state = 'INHALE_ACTIVE';
+        sp.inhaleElapsed = 0;
+        sp.inhaleValidSec = 0;
+        sp.inhaleQualified = false;
+        sp.isIdlePaused = false;
+        sp.exhaleConfirmSec = 0;
+        sp.exhaleElapsed = 0;
+        sp.exhaleValidSec = 0;
+        sp.exhaleReleaseSec = 0;
+        train.currentPhase = PHASES.INHALE;
+        train.phaseStartTime = now;
+        train.cycleStartTime = now;
+        train.tInActual = 0;
+        train.tExActual = 0;
+        m.exhaleSilentAirflowSec = 0;
+        setInteractiveAirflowIntensity(null);
+        shouldAccumulateScore = false;
+      }
+    }
+  } else {
+    // WAITING_INHALE | INHALE_ACTIVE | INHALE_IDLE
+    train.currentPhase = PHASES.INHALE;
+    accumPhase = PHASES.INHALE;
+    m.exhaleSilentAirflowSec = 0;
+    setInteractiveAirflowIntensity(null);
+
+    if (isExhalePoseNow) {
+      sp.exhaleConfirmSec += dt;
+      // 進入呼氣確認之 0.10s 過渡不誤扣吸氣分
+      accumInhaleScore = 1.0;
+      if (sp.exhaleConfirmSec >= EXHALE_BLOW_CONFIRM_SEC) {
+        if (!sp.isIdlePaused && train.phaseAccum && train.phaseAccum.inhale.totalTime > 0.05) {
+          evaluateCompletedPhase(PHASES.INHALE, train.elapsedSeconds, null);
+        }
+        sp.state = 'EXHALE_ACTIVE';
+        sp.isIdlePaused = false;
+        sp.exhaleElapsed = sp.exhaleConfirmSec;
+        sp.exhaleValidSec = sp.exhaleConfirmSec;
+        sp.exhaleReleaseSec = 0;
+        sp.exhaleConfirmSec = 0;
+        train.currentPhase = PHASES.EXHALE;
+        train.phaseStartTime = now;
+        train.exhaleInvalidCutoffSec = 0;
+        if (sp.inhaleQualified && isShoulderRelaxed && shoulderScore >= 0.70) {
+          train.isInteractiveBlowing = true;
+          startInteractiveBlowing();
+        }
+        accumPhase = PHASES.EXHALE;
+      }
+    } else {
+      sp.exhaleConfirmSec = 0;
+      if (sp.state === 'WAITING_INHALE') {
+        sp.state = 'INHALE_ACTIVE';
+        sp.inhaleElapsed = dt;
+        sp.inhaleValidSec = isInhalePoseNow ? dt : 0;
+        sp.inhaleQualified = sp.inhaleValidSec >= SELF_PACED_MIN_INHALE_SEC;
+        sp.isIdlePaused = false;
+        train.phaseStartTime = now;
+        train.cycleStartTime = now;
+      } else if (sp.state === 'INHALE_ACTIVE') {
+        sp.inhaleElapsed += dt;
+        if (isInhalePoseNow) {
+          sp.inhaleValidSec += dt;
+          if (sp.inhaleValidSec >= SELF_PACED_MIN_INHALE_SEC) {
+            sp.inhaleQualified = true;
+          }
+        }
+        if (sp.inhaleElapsed >= SELF_PACED_IDLE_PAUSE_SEC) {
+          sp.inhaleElapsed = SELF_PACED_IDLE_PAUSE_SEC;
+          sp.state = 'INHALE_IDLE';
+          sp.isIdlePaused = true;
+          shouldAccumulateScore = false;
+        }
+      } else if (sp.state === 'INHALE_IDLE') {
+        sp.isIdlePaused = true;
+        if (isInhalePoseNow && !sp.inhaleQualified) {
+          sp.inhaleValidSec += dt;
+          if (sp.inhaleValidSec >= SELF_PACED_MIN_INHALE_SEC) {
+            sp.inhaleQualified = true;
+          }
+        }
+        shouldAccumulateScore = false;
+      }
+    }
+  }
+
+  // 若未先完成有效閉口鼻吸氣即嘗試噘唇吹氣，顯示溫和提示（須先吸氣再呼氣才觸發吹風）
+  if (dom.interactiveBlowHint) {
+    const showInhaleFirstHint =
+      (sp.state === 'EXHALE_ACTIVE') &&
+      isExhalePoseNow &&
+      !sp.inhaleQualified &&
+      !train.isInteractiveBlowing;
+    if (showInhaleFirstHint) {
+      dom.interactiveBlowHint.textContent = '🌬️ 先閉口用鼻吸氣（≥0.6秒），再噘唇吹氣即可吹動！';
+    }
+    dom.interactiveBlowHint.classList.toggle('hidden', !showInhaleFirstHint);
+  }
+
+  m.inhaleScore = inhaleScore;
+  m.exhaleScore = exhaleScore;
+  m.inhaleErrorType = (train.currentPhase === PHASES.INHALE && sp.exhaleConfirmSec === 0 && !sp.isIdlePaused)
+    ? classifyInhaleError(m.lar, m.jawOpen, selfPacedInhaleMetrics)
+    : 'NONE';
+  m.exhaleErrorType = (train.currentPhase === PHASES.EXHALE && (sp.exhaleReleaseSec === 0 || isWideOpenNow))
+    ? classifyExhaleError(m.lar, m.mouthPucker, m.mouthFunnel, v10MetricsObj)
+    : 'NONE';
+
+  train.isWarmingUp = (train.elapsedSeconds < INITIAL_GRACE_SECONDS);
+  if (shouldAccumulateScore) {
+    accumulateFrameScore(
+      accumPhase,
+      dt,
+      accumInhaleScore,
+      accumExhaleScore,
+      shoulderScore,
+      isShoulderRelaxed,
+      false
+    );
+  }
+  train.pctRr = null;
+}
+
+// ----------------------------------------------------------------------------
+// P1-2: 節奏球 / 真人示範 / 3D 互動模式推進 (v10.4: 互動模式改由自主動作狀態機驅動，無預設節拍器)
 // ----------------------------------------------------------------------------
 export function advanceBreathingPacer(now) {
+  if (isSelfPacedInteractiveMode()) {
+    updateSelfPacedVisualUI();
+    return;
+  }
+
   const train = AppState.training;
   const phaseElapsed = (now - train.phaseStartTime) / 1000;
   const isInteractive = (AppState.displayMode === 'interactive');
@@ -1005,6 +1404,18 @@ export function updateInteractiveDifficultyUI() {
 
 export function finalizeCurrentCycle(now = performance.now(), wasSoftTransition = false, isEndOfSession = false) {
   const train = AppState.training;
+
+  // v10.4: 獨立自主節奏互動模式結束訓練時，若當前正處於合格呼氣中則補記最後一週期，否則不寫入假週期
+  if (isSelfPacedInteractiveMode()) {
+    const sp = train.selfPaced;
+    if (isEndOfSession && sp && sp.state === 'EXHALE_ACTIVE' && sp.inhaleQualified && sp.exhaleValidSec >= SELF_PACED_MIN_EXHALE_SEC) {
+      finalizeSelfPacedCycle(now);
+    }
+    train.tInActual = 0;
+    train.tExActual = 0;
+    return;
+  }
+
   const targetCycleSec = Math.max(2.0, AppState.inhaleTarget + AppState.exhaleTarget);
   const cycleDuration = Math.max(0.1, (now - (train.cycleStartTime || train.phaseStartTime)) / 1000);
 
@@ -1139,14 +1550,34 @@ export function renderIndicatorCards() {
     latched === 'shoulder',
     !!(sched.shoulder && sched.shoulder.inAlertSchedule)
   );
-  applyModuleCardStyle(
-    dom.cardRr,
-    dom.textRrState,
-    dom.badgeRrPct,
-    train.pctRr,
-    false,
-    false
-  );
+  if (isSelfPacedInteractiveMode()) {
+    // v10.4: 互動模式下第 4 張卡改為中性「自主呼吸節律」資訊卡（顯示實測平均 I:E 與已測週期 / 平均 RR）
+    if (dom.cardRr && dom.textRrState && dom.badgeRrPct) {
+      const sp = train.selfPaced || {};
+      const cycles = train.cyclesHistory.length;
+      const nextCardCls = 'p-3.5 rounded-2xl bg-teal-50/80 border border-teal-200 flex items-center justify-between transition-all shadow-sm';
+      const nextStateCls = 'text-xs md:text-sm font-bold text-teal-800';
+      const nextPctCls = 'text-xl md:text-2xl font-black font-mono text-teal-900';
+      const nextPctText = (cycles > 0 && typeof sp.meanIe === 'number') ? `1:${sp.meanIe.toFixed(1)}` : '--';
+      const nextStateText = cycles > 0
+        ? `已測 ${cycles} 週期 · ${train.avgRR.toFixed(1)} 次/分`
+        : '偵測自主呼吸週期中';
+      if (dom.cardRr.className !== nextCardCls) dom.cardRr.className = nextCardCls;
+      if (dom.textRrState.className !== nextStateCls) dom.textRrState.className = nextStateCls;
+      if (dom.badgeRrPct.className !== nextPctCls) dom.badgeRrPct.className = nextPctCls;
+      if (dom.badgeRrPct.textContent !== nextPctText) dom.badgeRrPct.textContent = nextPctText;
+      if (dom.textRrState.textContent !== nextStateText) dom.textRrState.textContent = nextStateText;
+    }
+  } else {
+    applyModuleCardStyle(
+      dom.cardRr,
+      dom.textRrState,
+      dom.badgeRrPct,
+      train.pctRr,
+      false,
+      false
+    );
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -1249,7 +1680,8 @@ export function renderTrainingCanvas(faceResults, poseResults) {
       mouthPucker: m.mouthPucker,
       zProtrusion: m.zProtrusion,
       poseValidForZ: m.poseValidForZ,
-      isCurrentlyBlowing: AppState.training.isInteractiveBlowing
+      isCurrentlyBlowing: AppState.training.isInteractiveBlowing,
+      skipPrematurePucker: isSelfPacedInteractiveMode()
     };
 
     const isGoodPlb = AppState.training.currentPhase === PHASES.INHALE

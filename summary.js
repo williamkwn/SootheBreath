@@ -7,7 +7,7 @@
  * 2. P2-10 總結頁教學處方 (Actionable Summary)：根據本次訓練錯誤類型統計與起步反應延遲，自動輸出 1 條最優先的「下次練習重點」（不含調慢 BPM 建議）。
  */
 
-import { THRESHOLDS, AppState } from './state.js';
+import { THRESHOLDS, AppState, isSelfPacedInteractiveMode } from './state.js';
 import { dom, showToast } from './dom.js';
 import { speakText } from './tts.js';
 import { saveCurrentCalibrationSettings } from './calibration.js';
@@ -19,6 +19,7 @@ function calcTimeWeightedPct(validSec, totalSec) {
 
 export function buildActionableCoachingPrescription(inhaleAcc, plbAcc, shoulderAcc) {
   const train = AppState.training;
+  const isSelfPaced = isSelfPacedInteractiveMode();
   const errs = train.errorTypeCounts || {};
   const latencies = train.allExhaleLatencies || [];
   const avgExhaleLatency = latencies.length > 0
@@ -33,19 +34,21 @@ export function buildActionableCoachingPrescription(inhaleAcc, plbAcc, shoulderA
                   (plbAcc === null || plbAcc >= 80) &&
                   (shoulderAcc === null || shoulderAcc >= 80);
 
-  if (allPass && avgExhaleLatency <= 0.85) {
-    return "🌟 本次合口鼻吸、噘唇慢呼與沉肩放鬆均達標！下次練習可保持現有節奏與放鬆幅度，持續鞏固肌肉記憶。";
+  if (allPass && (isSelfPaced || avgExhaleLatency <= 0.85)) {
+    return isSelfPaced
+      ? "🌟 本次自主節奏練習中，合口鼻吸、噘唇慢呼與沉肩放鬆均達標！下次可繼續按個人舒適步調保持穩定呼吸品質。"
+      : "🌟 本次合口鼻吸、噘唇慢呼與沉肩放鬆均達標！下次練習可保持現有節奏與放鬆幅度，持續鞏固肌肉記憶。";
   }
 
-  // 找出最主要單一優先改善重點（嚴格不建議調慢 BPM）
+  // 找出最主要單一優先改善重點（嚴格不建議調慢 BPM；v10.4 自主節奏模式排除 prematurePucker 與 phaseLag）
   const candidates = [
     { key: 'shoulderHike', sec: errs.shoulderHike || 0, active: shoulderAcc !== null && shoulderAcc < 80 },
-    { key: 'prematurePucker', sec: errs.prematurePucker || 0, active: inhaleAcc !== null && inhaleAcc < 80 },
+    { key: 'prematurePucker', sec: errs.prematurePucker || 0, active: !isSelfPaced && inhaleAcc !== null && inhaleAcc < 80 },
     { key: 'mouthOpen', sec: errs.mouthOpen || 0, active: inhaleAcc !== null && inhaleAcc < 80 },
     { key: 'wideOpen', sec: errs.wideOpen || 0, active: plbAcc !== null && plbAcc < 80 },
     { key: 'notNarrowed', sec: errs.notNarrowed || 0, active: plbAcc !== null && plbAcc < 80 },
     { key: 'silentAirflow', sec: errs.silentAirflow || 0, active: (errs.silentAirflow || 0) >= 2.0 },
-    { key: 'phaseLag', sec: (errs.phaseLag || 0) * 1.5, active: avgExhaleLatency > 0.80 }
+    { key: 'phaseLag', sec: (errs.phaseLag || 0) * 1.5, active: !isSelfPaced && avgExhaleLatency > 0.80 }
   ].filter(c => c.active);
 
   candidates.sort((a, b) => b.sec - a.sec);
@@ -79,12 +82,13 @@ export function renderSummaryReport() {
   saveCurrentCalibrationSettings();
 
   const train = AppState.training;
+  const isSelfPaced = isSelfPacedInteractiveMode();
   const totalSecs = Math.max(1, Math.round(train.elapsedSeconds));
   const completedCycles = train.cyclesHistory.length;
 
   const meanRR = completedCycles > 0
     ? (train.cyclesHistory.reduce((acc, c) => acc + (c.cycleRR || AppState.targetBpm), 0) / completedCycles).toFixed(1)
-    : train.avgRR.toFixed(1);
+    : (isSelfPaced ? '--' : train.avgRR.toFixed(1));
 
   let sumIe = 0;
   let validIeCount = 0;
@@ -134,17 +138,20 @@ export function renderSummaryReport() {
     dom.sumCoachingText.textContent = coachingText;
   }
 
-  speakText(`訓練完成，你共完成了${completedCycles}次呼吸週期，評級為${gradeText}`, true, 'system');
+  if (!isSelfPaced) {
+    speakText(`訓練完成，你共完成了${completedCycles}次呼吸週期，評級為${gradeText}`, true, 'system');
+  }
   loadAndRenderLocalHistory();
 }
 
 export function exportDeidentifiedCSV() {
   const train = AppState.training;
   const cal = AppState.calibration;
+  const isSelfPaced = isSelfPacedInteractiveMode();
   const now = new Date();
   const dateStr = now.toISOString().slice(0, 10);
   const timeStr = now.toTimeString().slice(0, 8);
-  const meanRR = dom.sumRr ? dom.sumRr.textContent : train.avgRR.toFixed(1);
+  const meanRR = dom.sumRr ? dom.sumRr.textContent : (isSelfPaced && train.cyclesHistory.length === 0 ? '--' : train.avgRR.toFixed(1));
   const inhaleAcc = calcTimeWeightedPct(train.validInhaleTimeSec, train.totalInhaleTimeSec);
   const plbAcc = calcTimeWeightedPct(train.validPlbExhaleTimeSec, train.totalExhaleTimeSec);
   const shoulderAcc = calcTimeWeightedPct(train.validShoulderTimeSec, train.totalShoulderTimeSec);
@@ -152,19 +159,20 @@ export function exportDeidentifiedCSV() {
   const avgLat = latencies.length > 0 ? (latencies.reduce((a, b) => a + b, 0) / latencies.length).toFixed(2) : '0.00';
 
   let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
-  csvContent += "=== 舒呼(SootheBreath) 呼吸復康訓練 (v10.3) — 匿名臨床數據報表 ===\n";
+  csvContent += "=== 舒呼(SootheBreath) 呼吸復康訓練 (v10.4) — 匿名臨床數據報表 ===\n";
+  csvContent += `訓練模式,${isSelfPaced ? '自主節奏互動模式 (Self-Paced Interactive)' : '節奏引導模式 (Guided Pacer)'}\n`;
   csvContent += `訓練日期,${dateStr}\n`;
   csvContent += `訓練時間,${timeStr}\n`;
   csvContent += `總訓練秒數,${Math.round(train.elapsedSeconds)}\n`;
   csvContent += `完成循環總數,${train.cyclesHistory.length}\n`;
-  csvContent += `設定目標呼吸頻率(BPM),${AppState.targetBpm}\n`;
+  csvContent += `設定目標呼吸頻率(BPM),${isSelfPaced ? '自主節奏(無預設)' : AppState.targetBpm}\n`;
   csvContent += `實測平均呼吸頻率(次/分),${meanRR}\n`;
-  csvContent += `設定目標吸呼比,1:${AppState.ieRatio}\n`;
+  csvContent += `設定目標吸呼比,${isSelfPaced ? '自主節奏(無預設)' : '1:' + AppState.ieRatio}\n`;
   csvContent += `全程合口吸氣達標率(時間加權%),${inhaleAcc !== null ? inhaleAcc + '%' : '--'}\n`;
   csvContent += `全程噘唇呼氣達標率(時間加權%),${plbAcc !== null ? plbAcc + '%' : '--'}\n`;
   csvContent += `全程沉肩放鬆達標率(時間加權%),${shoulderAcc !== null ? shoulderAcc + '%' : '--'}\n`;
-  csvContent += `節奏同步率(%),${train.pctRr !== null ? train.pctRr + '%' : '--'}\n`;
-  csvContent += `平均呼氣起步反應延遲(秒),${avgLat}\n\n`;
+  csvContent += `節奏同步率(%),${isSelfPaced ? 'N/A(自主節奏)' : (train.pctRr !== null ? train.pctRr + '%' : '--')}\n`;
+  csvContent += `平均呼氣起步反應延遲(秒),${isSelfPaced ? 'N/A(自主節奏)' : avgLat}\n\n`;
 
   csvContent += "=== 五步個人化基準校準與動態閾值 ===\n";
   csvContent += `Step1_閉嘴_LAR_closed,${cal.LAR_closed.toFixed(3)},jawOpen_closed,${cal.jawOpen_closed.toFixed(3)},D_eye,${cal.D_eye.toFixed(3)}\n`;
@@ -178,14 +186,14 @@ export function exportDeidentifiedCSV() {
     const cRR = c.cycleRR ? c.cycleRR.toFixed(1) : AppState.targetBpm.toFixed(1);
     const aRR = c.avgRR ? c.avgRR.toFixed(1) : meanRR;
     const softFlag = c.softTransitionCompleted ? '是' : '否';
-    const syncPct = typeof c.cycleSyncScore === 'number' ? `${Math.round(c.cycleSyncScore * 100)}%` : '--';
+    const syncPct = typeof c.cycleSyncScore === 'number' ? `${Math.round(c.cycleSyncScore)}%` : '--';
     csvContent += `${c.cycle},${c.tInActual.toFixed(2)},${c.tExActual.toFixed(2)},1:${c.achievedIe.toFixed(2)},${softFlag},${syncPct},${cRR},${aRR}\n`;
   });
 
   const encodedUri = encodeURI(csvContent);
   const link = document.createElement("a");
   link.setAttribute("href", encodedUri);
-  link.setAttribute("download", `SootheBreath_v10.3_Report_${dateStr}.csv`);
+  link.setAttribute("download", `SootheBreath_v10.4_Report_${dateStr}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

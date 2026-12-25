@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>舒呼(SootheBreath) 呼吸復康訓練 (v10.3)</title>
+  <title>舒呼(SootheBreath) 呼吸復康訓練 (v10.4)</title>
   
   <!-- PWA Settings -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#4DB6AC">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="舒呼(SootheBreath) 呼吸復康訓練 v10.3">
+  <meta name="apple-mobile-web-app-title" content="舒呼(SootheBreath) 呼吸復康訓練 v10.4">
   
   <!-- Tailwind CSS Play CDN v3.4 -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -43,7 +43,7 @@
   </script>
   
   <!-- Style Sheet (with v=10.1 cache buster + inline critical styles) -->
-  <link rel="stylesheet" href="style.css?v=10.3">
+  <link rel="stylesheet" href="style.css?v=10.4">
   <style>
 :root {
   --inhale-color: #4DB6AC;
@@ -78,7 +78,7 @@ html, body {
       <div>
         <h1 class="font-extrabold text-base md:text-lg text-slate-800 leading-tight flex items-center gap-2">
           舒呼(SootheBreath) 呼吸復康訓練
-          <span class="hidden sm:inline-block text-xs px-2.5 py-0.5 rounded-full bg-[#4DB6AC]/15 text-teal-800 border border-[#4DB6AC]/30 font-bold">PWA v10.3</span>
+          <span class="hidden sm:inline-block text-xs px-2.5 py-0.5 rounded-full bg-[#4DB6AC]/15 text-teal-800 border border-[#4DB6AC]/30 font-bold">PWA v10.4</span>
         </h1>
       </div>
     </div>
@@ -129,48 +129,65 @@ html, body {
         <!-- Training Configuration Cards -->
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           
-          <!-- Card A: 目標吸呼時間與呼吸頻率 -->
+          <!-- Card A: 目標吸呼時間與呼吸頻率 (v10.4: 互動模式下隱藏預設節奏並改為自主步調說明，保留訓練總時長) -->
           <div class="bg-[#f8fbfd] p-4 md:p-5 rounded-2xl border border-slate-200/90 space-y-3.5">
-            <div class="flex justify-between items-center">
-              <label class="text-sm font-extrabold text-slate-800">目標吸呼時間與呼吸頻率</label>
-              <span id="label-ie-preset" class="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-[#4DB6AC]/20 text-teal-900 border border-[#4DB6AC]/40">目標 1 : 2</span>
-            </div>
-            
-            <!-- BPM Slider (Range from 20 to 5) -->
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs text-slate-600">
-                <span class="font-medium">目標呼吸頻率 (BPM: 20 至 5)</span>
-                <span id="val-target-bpm" class="font-extrabold text-[#2E7D32] font-mono">10 BPM (次/分)</span>
+            <div id="wrapper-guided-pacing" class="space-y-3.5">
+              <div class="flex justify-between items-center">
+                <label class="text-sm font-extrabold text-slate-800">目標吸呼時間與呼吸頻率</label>
+                <span id="label-ie-preset" class="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-[#4DB6AC]/20 text-teal-900 border border-[#4DB6AC]/40">目標 1 : 2</span>
               </div>
-              <input id="input-bpm" type="range" min="5" max="20" step="1" value="10" class="w-full cursor-pointer">
-              <div class="flex justify-between text-[11px] text-slate-400 font-medium">
-                <span>5 BPM (深度慢呼吸)</span>
-                <span>10 BPM (預設)</span>
-                <span>20 BPM (較快)</span>
+              
+              <!-- BPM Slider (Range from 20 to 5) -->
+              <div class="space-y-1.5">
+                <div class="flex justify-between text-xs text-slate-600">
+                  <span class="font-medium">目標呼吸頻率 (BPM: 20 至 5)</span>
+                  <span id="val-target-bpm" class="font-extrabold text-[#2E7D32] font-mono">10 BPM (次/分)</span>
+                </div>
+                <input id="input-bpm" type="range" min="5" max="20" step="1" value="10" class="w-full cursor-pointer">
+                <div class="flex justify-between text-[11px] text-slate-400 font-medium">
+                  <span>5 BPM (深度慢呼吸)</span>
+                  <span>10 BPM (預設)</span>
+                  <span>20 BPM (較快)</span>
+                </div>
               </div>
+
+              <!-- Ratio Selection (Only 1:2 or 1:3) -->
+              <div class="space-y-1.5 pt-0.5">
+                <span class="text-xs text-slate-600 font-medium block">吸呼時間比例 (Ratio)：</span>
+                <div class="flex gap-2.5">
+                  <button id="btn-ratio-1-2" type="button" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-[#2E7D32] text-white shadow-sm transition cursor-pointer" data-ratio="2">比例 1 : 2</button>
+                  <button id="btn-ratio-1-3" type="button" class="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-white hover:bg-teal-50 text-slate-600 border border-slate-200 transition cursor-pointer" data-ratio="3">比例 1 : 3</button>
+                </div>
+              </div>
+
+              <!-- Auto-calculated Inhale & Exhale Read-Only Summary -->
+              <div class="bg-white/90 p-2.5 rounded-xl border border-slate-200/80 grid grid-cols-2 gap-2 text-center text-xs">
+                <div>
+                  <span class="text-slate-400 block text-[11px]">自動換算吸氣時長</span>
+                  <span id="val-inhale-calc" class="font-extrabold text-[#2E7D32] font-mono">2.0 秒</span>
+                </div>
+                <div class="border-l border-slate-200/80">
+                  <span class="text-slate-400 block text-[11px]">自動換算呼氣時長</span>
+                  <span id="val-exhale-calc" class="font-extrabold text-[#FF7043] font-mono">4.0 秒</span>
+                </div>
+              </div>
+              <div id="val-cycle-total" class="text-[11px] text-slate-400 text-center">單次循環總長: 6.0 秒 (自動換算：吸氣 2.0s / 呼氣 4.0s)</div>
             </div>
 
-            <!-- Ratio Selection (Only 1:2 or 1:3) -->
-            <div class="space-y-1.5 pt-0.5">
-              <span class="text-xs text-slate-600 font-medium block">吸呼時間比例 (Ratio)：</span>
-              <div class="flex gap-2.5">
-                <button id="btn-ratio-1-2" type="button" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-[#2E7D32] text-white shadow-sm transition cursor-pointer" data-ratio="2">比例 1 : 2</button>
-                <button id="btn-ratio-1-3" type="button" class="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-white hover:bg-teal-50 text-slate-600 border border-slate-200 transition cursor-pointer" data-ratio="3">比例 1 : 3</button>
+            <!-- v10.4: Self-Paced Interactive Mode Notice (Shown when Interactive Mode is selected) -->
+            <div id="wrapper-self-paced-info" class="hidden space-y-2.5 bg-amber-50/75 border border-amber-200/90 rounded-2xl p-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-extrabold text-amber-900">🎡 獨立自主節奏互動模式</span>
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-amber-200/70 text-amber-900">免預設週期 · 無語音口令</span>
+              </div>
+              <p class="text-xs text-slate-700 leading-relaxed">
+                此模式為獨立練習模式（開始訓練後不可與氣球／真人模式互換）。系統不設固定吸呼計時與人聲口令，讓你按個人舒適步調進行噘唇呼吸。
+              </p>
+              <div class="bg-white/90 p-2.5 rounded-xl border border-amber-200/80 text-[11px] text-slate-600 space-y-1">
+                <div>✅ 偵測到「閉口鼻吸氣 → 噘唇呼氣」即實時吹動風車／蒲公英</div>
+                <div>📊 全程同步分析合口吸氣、噘唇呼氣、沉肩放鬆、實測呼吸頻率與吸呼比</div>
               </div>
             </div>
-
-            <!-- Auto-calculated Inhale & Exhale Read-Only Summary -->
-            <div class="bg-white/90 p-2.5 rounded-xl border border-slate-200/80 grid grid-cols-2 gap-2 text-center text-xs">
-              <div>
-                <span class="text-slate-400 block text-[11px]">自動換算吸氣時長</span>
-                <span id="val-inhale-calc" class="font-extrabold text-[#2E7D32] font-mono">2.0 秒</span>
-              </div>
-              <div class="border-l border-slate-200/80">
-                <span class="text-slate-400 block text-[11px]">自動換算呼氣時長</span>
-                <span id="val-exhale-calc" class="font-extrabold text-[#FF7043] font-mono">4.0 秒</span>
-              </div>
-            </div>
-            <div id="val-cycle-total" class="text-[11px] text-slate-400 text-center">單次循環總長: 6.0 秒 (自動換算：吸氣 2.0s / 呼氣 4.0s)</div>
 
             <!-- Training Total Duration Slider (1 - 10 minutes) -->
             <div class="pt-2.5 border-t border-slate-200/80 space-y-1.5">
@@ -208,7 +225,7 @@ html, body {
                 <div class="flex flex-wrap gap-2">
                   <button id="btn-pacer-balloon" type="button" class="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-[#2E7D32] text-white shadow-sm transition cursor-pointer">🎈 氣球模式</button>
                   <button id="btn-pacer-human" type="button" class="flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold bg-white hover:bg-teal-50 text-slate-600 border border-slate-200 transition cursor-pointer">🧑 真人示範</button>
-                  <button id="btn-pacer-interactive" type="button" class="flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold bg-white hover:bg-teal-50 text-slate-600 border border-slate-200 transition cursor-pointer">🎡 互動模式</button>
+                  <button id="btn-pacer-interactive" type="button" class="flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold bg-white hover:bg-teal-50 text-slate-600 border border-slate-200 transition cursor-pointer">🎡 互動模式 (自主)</button>
                 </div>
               </div>
 
@@ -442,7 +459,7 @@ html, body {
             吸氣階段 (閉口鼻吸)
           </div>
           <div id="pill-cycle" class="px-2.5 py-1 rounded-xl font-semibold text-xs bg-slate-100 text-slate-700 border border-slate-200">
-            週期: <span id="val-cycle-count" class="font-extrabold text-slate-900">1</span>
+            <span id="label-cycle-prefix">週期</span>: <span id="val-cycle-count" class="font-extrabold text-slate-900">1</span>
           </div>
           <div id="pill-time-left" class="px-2.5 py-1 rounded-xl font-mono font-semibold text-xs bg-slate-100 text-teal-800 border border-slate-200">
             剩餘: <span id="val-timer-left">02:00</span>
@@ -461,11 +478,11 @@ html, body {
             <button id="btn-mode-interactive" type="button" class="hidden">🎡 互動模式 Interactive Mode</button>
           </div>
 
-          <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <div id="group-train-guiding-switcher" class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
             <button id="btn-train-balloon" type="button" class="px-2 py-1 rounded-lg text-xs font-bold bg-[#2E7D32] text-white shadow-xs transition cursor-pointer">🎈 氣球</button>
             <button id="btn-train-male" type="button" class="px-2 py-1 rounded-lg text-xs font-medium text-slate-600 transition cursor-pointer">👨 男性</button>
             <button id="btn-train-female" type="button" class="px-2 py-1 rounded-lg text-xs font-medium text-slate-600 transition cursor-pointer">👩 女性</button>
-            <button id="btn-train-interactive" type="button" class="px-2 py-1 rounded-lg text-xs font-medium text-slate-600 transition cursor-pointer">🎡 互動模式</button>
+            <button id="btn-train-interactive" type="button" class="hidden px-2 py-1 rounded-lg text-xs font-medium text-slate-600 transition cursor-pointer">🎡 互動模式</button>
           </div>
 
           <!-- v10.1 (4a): Button to mute/unmute human voice (人聲) -->
@@ -586,8 +603,8 @@ html, body {
                         </svg>
                       </span>
                       <div class="flex flex-col items-start text-left">
-                        <span id="btn-main-text" class="font-semibold text-white leading-tight">動作感測吹風旋轉（免按鍵）</span>
-                        <span id="btn-sub-text" class="text-[10px] sm:text-[11px] text-slate-200 leading-tight mt-0.5">合口鼻吸氣＋沉肩放鬆 → 噘唇呼氣即可自動吹動風車</span>
+                        <span id="btn-main-text" class="font-semibold text-white leading-tight">自主呼吸動作感測吹風（無預設節奏）</span>
+                        <span id="btn-sub-text" class="text-[10px] sm:text-[11px] text-slate-200 leading-tight mt-0.5">按自己步調：閉口鼻吸氣 → 噘唇呼氣即自動吹動，放鬆嘴唇完成一週期</span>
                       </div>
                     </div>
                   </div>
@@ -641,7 +658,7 @@ html, body {
               <div class="flex items-center space-x-2.5">
                 <div class="w-9 h-9 rounded-xl bg-white flex items-center justify-center text-lg shadow-2xs">🫁</div>
                 <div>
-                  <div class="text-xs text-slate-600 font-bold">節奏同步率</div>
+                  <div id="label-rr-title" class="text-xs text-slate-600 font-bold">節奏同步率</div>
                   <div id="text-rr-state" class="text-xs md:text-sm font-extrabold text-[#2E7D32]">合格達標</div>
                 </div>
               </div>
@@ -762,7 +779,7 @@ html, body {
   <!-- Bottom Version Number Remark Footer (v10.1) -->
   <!-- ========================================== -->
   <footer id="app-version-footer" class="w-full py-1.5 px-4 text-center text-xs font-bold text-slate-500 bg-white/85 border-t border-teal-100/80 shrink-0 z-20">
-    舒呼 (SootheBreath) 呼吸復康訓練系統 · 版本備註 (Version)：v10.3
+    舒呼 (SootheBreath) 呼吸復康訓練系統 · 版本備註 (Version)：v10.4
   </footer>
 
   <!-- ========================================== -->
@@ -962,16 +979,16 @@ html, body {
     if ('caches' in window) {
       caches.keys().then(keys => {
         keys.forEach(k => {
-          if (k !== 'soothebreath-v10.3.0') caches.delete(k).catch(() => {});
+          if (k !== 'soothebreath-v10.4.0') caches.delete(k).catch(() => {});
         });
       });
     }
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js?v=10.3')
+        navigator.serviceWorker.register('sw.js?v=10.4')
           .then(reg => {
             reg.update();
-            console.log('舒呼 SootheBreath PWA Service Worker v10.3 registered:', reg.scope);
+            console.log('舒呼 SootheBreath PWA Service Worker v10.4 registered:', reg.scope);
           })
           .catch(err => console.warn('PWA Service Worker registration failed:', err));
       });
@@ -979,6 +996,6 @@ html, body {
   </script>
 
   <!-- Load ES6 Modular JavaScript Application Entry Point -->
-  <script type="module" src="./app.js?v=10.3"></script>
+  <script type="module" src="./app.js?v=10.4"></script>
 </body>
 </html>

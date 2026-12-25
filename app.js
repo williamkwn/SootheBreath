@@ -1,5 +1,5 @@
 /**
- * 舒呼(SootheBreath) 呼吸復康訓練 — 實時呼吸視覺生物反饋系統 (PWA v10.3 ES6 Modular Edition)
+ * 舒呼(SootheBreath) 呼吸復康訓練 — 實時呼吸視覺生物反饋系統 (PWA v10.4 ES6 Modular Edition)
  * Main Entry Point (app.js)
  *
  * 模組化架構 (ES6 Modules Architecture - 15 Modules):
@@ -14,7 +14,7 @@
  * - ./feedback.js      : 階段對齊底部視覺橫幅回饋引擎（純視覺提示，不打斷吸呼語音口令）
  * - ./calibration.js   : 五步個人化動態基準校準系統（含第 3 步品質檢查與自動儲存校準設定）
  * - ./interactive3d.js : 3D 互動模式（微風風車 Pinwheel & 蒲公英 Dandelion，支援氣流速度調控）
- * - ./training.js      : 實時訓練主迴圈、節奏同步率與慢半拍延遲追蹤、雙欄同屏與 AR 畫布渲染
+ * - ./training.js      : 實時訓練主迴圈、節奏引導模式與 v10.4 獨立自主節奏互動週期偵測引擎、雙欄同屏與 AR 畫布渲染
  * - ./summary.js       : 訓練總結報告、個人化重點練習建議卡、去識別化 CSV 匯出與 LocalStorage 歷史紀錄
  * - ./uiControls.js    : 四大視圖狀態機切換、v10.2 幾何滑桿調試面板與全域 UI 事件監聽器
  */

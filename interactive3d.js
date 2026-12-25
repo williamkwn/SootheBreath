@@ -765,8 +765,8 @@ export function updateInteractiveUIForState() {
       spinBtn.classList.remove('active-hold');
       if (btnPulseRing) btnPulseRing.classList.add('hidden');
       if (windIcon) windIcon.classList.remove('scale-110');
-      btnMainText.textContent = '動作感測吹風旋轉（免按鍵）';
-      btnSubText.textContent = '合口鼻吸氣＋沉肩放鬆 → 噘唇呼氣即可自動吹動風車';
+      btnMainText.textContent = '自主呼吸動作感測吹風（無預設節奏）';
+      btnSubText.textContent = '按自己步調：閉口鼻吸氣＋沉肩 → 噘唇呼氣即可自動吹動風車';
       statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 transition-colors duration-300 shadow-sm';
       statusText.textContent = '微風輕拂 · 靜止輕微晃動';
       if (speedMeterWrap) speedMeterWrap.classList.add('opacity-0');
@@ -797,8 +797,8 @@ export function updateInteractiveUIForState() {
       spinBtn.classList.remove('active-hold');
       if (btnPulseRing) btnPulseRing.classList.add('hidden');
       if (windIcon) windIcon.classList.remove('scale-110');
-      btnMainText.textContent = '動作感測吹散蒲公英（免按鍵）';
-      btnSubText.textContent = '合口鼻吸氣＋沉肩放鬆 → 噘唇呼氣即可自動吹散絨毛種子';
+      btnMainText.textContent = '自主呼吸動作感測吹散蒲公英（無預設節奏）';
+      btnSubText.textContent = '按自己步調：閉口鼻吸氣＋沉肩 → 噘唇呼氣即可自動吹散絨毛種子';
       statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 transition-colors duration-300 shadow-sm';
       statusText.textContent = '蒲公英 · 靜止輕微晃動';
       if (speedMeterWrap) speedMeterWrap.classList.add('opacity-0');

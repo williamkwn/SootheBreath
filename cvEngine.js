@@ -26,7 +26,8 @@ import {
   MOMENTUM_RECOVERY_PAUSE_TICKS,
   clampVal,
   ema,
-  AppState
+  AppState,
+  isSelfPacedInteractiveMode
 } from './state.js';
 
 export const MOMENTUM_MIN_BASE_SCORE = 0.35;
@@ -579,8 +580,8 @@ export function getInhaleScore(larFiltered, jawOpenFiltered, v10Metrics = null) 
 
   const baseScore = Math.min(lipScore, jawScore);
 
-  // v10.2 P0-3: 偵測吸氣階段預早噘唇 (Phase-Reversed Pursing)
-  if (v10Metrics && typeof v10Metrics.mwr === 'number') {
+  // v10.2 P0-3: 偵測吸氣階段預早噘唇 (Phase-Reversed Pursing — v10.4 自主節奏互動模式跳過此懲罰，因噘唇即代表主動進入呼氣)
+  if (v10Metrics && typeof v10Metrics.mwr === 'number' && !v10Metrics.skipPrematurePucker) {
     const puckerVal = typeof v10Metrics.mouthPucker === 'number' ? v10Metrics.mouthPucker : 0;
     const olarRatioVal = typeof v10Metrics.olarRatio === 'number' ? v10Metrics.olarRatio : 1.0;
     if (v10Metrics.mwr < 0.90 && (puckerVal > 0.35 || olarRatioVal > 1.15)) {
@@ -734,7 +735,7 @@ export function isPlbExhaleValid(lar, mouthPucker, mouthFunnel = 0, v10Metrics =
  * @returns {'NONE' | 'PREMATURE_PUCKER' | 'MOUTH_OPEN'}
  */
 export function classifyInhaleError(larFiltered, jawOpenFiltered, v10Metrics = null) {
-  if (v10Metrics && typeof v10Metrics.mwr === 'number') {
+  if (v10Metrics && typeof v10Metrics.mwr === 'number' && !v10Metrics.skipPrematurePucker) {
     const puckerVal = typeof v10Metrics.mouthPucker === 'number' ? v10Metrics.mouthPucker : 0;
     const olarRatioVal = typeof v10Metrics.olarRatio === 'number' ? v10Metrics.olarRatio : 1.0;
     if (v10Metrics.mwr < 0.90 && (puckerVal > 0.35 || olarRatioVal > 1.15)) {
@@ -826,7 +827,14 @@ export function generateSimulatedDetections(now) {
     }
   } else {
     const train = AppState.training;
-    const isExhale = train.currentPhase === PHASES.EXHALE;
+    // v10.4: 自主節奏互動模式下，模擬器獨立產生自主吸呼週期 (2.2s 吸氣 -> 4.0s 噘唇呼氣)，不依賴系統預設節拍器
+    let isExhale;
+    if (AppState.currentState === STATES.TRAINING && isSelfPacedInteractiveMode()) {
+      const elapsedMs = Math.max(0, now - (train.startTime || now));
+      isExhale = (elapsedMs % 6200) >= 2200;
+    } else {
+      isExhale = train.currentPhase === PHASES.EXHALE;
+    }
     lar = isExhale ? (0.11 + wave * 0.015) : (0.035 + Math.abs(wave) * 0.006);
     pucker = isExhale ? (0.56 + wave * 0.05) : 0.08;
     funnel = isExhale ? (0.46 + wave * 0.04) : 0.06;

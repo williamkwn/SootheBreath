@@ -24,6 +24,8 @@ export function cacheDomElements() {
     headerVoiceText: document.getElementById('header-voice-text'),
 
     // 設定面板 1：目標吸呼時間與呼吸頻率 (STATE_IDLE)
+    wrapperGuidedPacing: document.getElementById('wrapper-guided-pacing'),
+    wrapperSelfPacedInfo: document.getElementById('wrapper-self-paced-info'),
     inputBpm: document.getElementById('input-bpm'),
     valTargetBpm: document.getElementById('val-target-bpm'),
     btnRatio12: document.getElementById('btn-ratio-1-2'),
@@ -96,16 +98,19 @@ export function cacheDomElements() {
     trainCanvas: document.getElementById('train-canvas'),
     badgeMeshMode: document.getElementById('badge-mesh-mode'),
 
-    // 訓練畫面頂部狀態與右上角控制按鈕 (含人聲靜音按鈕與互動模式按鈕)
+    // 訓練畫面頂部狀態與右上角控制按鈕 (含人聲靜音按鈕與互動模式隔離容器)
     pillPhase: document.getElementById('pill-phase'),
     pillCycle: document.getElementById('pill-cycle'),
+    labelCyclePrefix: document.getElementById('label-cycle-prefix'),
     valCycleCount: document.getElementById('val-cycle-count'),
     valTimerLeft: document.getElementById('val-timer-left'),
+    pillLiveRr: document.getElementById('pill-live-rr'),
     valLiveRr: document.getElementById('val-live-rr'),
     btnModeMirror: document.getElementById('btn-mode-mirror'),
     btnModeMesh: document.getElementById('btn-mode-mesh'),
     btnModeMinimal: document.getElementById('btn-mode-minimal'),
     btnModeInteractive: document.getElementById('btn-mode-interactive'),
+    groupTrainGuidingSwitcher: document.getElementById('group-train-guiding-switcher'),
     btnTrainBalloon: document.getElementById('btn-train-balloon'),
     btnTrainMale: document.getElementById('btn-train-male'),
     btnTrainFemale: document.getElementById('btn-train-female'),
@@ -166,6 +171,7 @@ export function cacheDomElements() {
     textShoulderState: document.getElementById('text-shoulder-state'),
     badgeShoulderPct: document.getElementById('badge-shoulder-pct'),
     cardRr: document.getElementById('card-status-rr'),
+    labelRrTitle: document.getElementById('label-rr-title'),
     textRrState: document.getElementById('text-rr-state'),
     badgeRrPct: document.getElementById('badge-rr-pct'),
 

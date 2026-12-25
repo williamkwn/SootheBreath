@@ -17,7 +17,8 @@ import {
   PASSING_SCORE_PCT,
   REALTIME_ERROR_BANNER_SEC,
   clampVal,
-  AppState
+  AppState,
+  isSelfPacedInteractiveMode
 } from './state.js';
 
 export const FRAME_VALID_SCORE_THRESHOLD = 0.70;
@@ -409,8 +410,10 @@ export function evaluateCompletedPhase(finishedPhase, elapsedSeconds = AppState.
     );
     if (!isWarmup && res) {
       train.lastExhalePhasePassed = (res.lastPhaseResult === 'PASS');
-      // v10.2 P1-5: 慢半拍同步延遲偵測（嘴型其實做到有效噘唇，但起步延遲 > 0.80s）
-      if (typeof onsetLatencySec === 'number' && train.phaseAccum.exhale.validTime >= 0.80) {
+      // v10.2 P1-5: 慢半拍同步延遲偵測（v10.4: 自主節奏互動模式無系統提示口令，停用慢半拍偵測）
+      if (isSelfPacedInteractiveMode()) {
+        train.isPhaseLagged = false;
+      } else if (typeof onsetLatencySec === 'number' && train.phaseAccum.exhale.validTime >= 0.80) {
         train.lastExhaleOnsetLatency = onsetLatencySec;
         train.recentExhaleLatencies.push(onsetLatencySec);
         if (train.recentExhaleLatencies.length > 3) train.recentExhaleLatencies.shift();
@@ -515,8 +518,8 @@ export function getHighestPriorityAlert() {
     };
   }
 
-  // P1-5: 慢半拍同步延遲專屬提示 (嘴型其實做得好，只是起步慢了 > 0.8s)
-  if (train.currentPhase === PHASES.EXHALE && train.isPhaseLagged) {
+  // P1-5: 慢半拍同步延遲專屬提示 (v10.4: 僅於節奏引導模式啟用)
+  if (!isSelfPacedInteractiveMode() && train.currentPhase === PHASES.EXHALE && train.isPhaseLagged) {
     AppState.feedback.latchedModule = 'exhale';
     return {
       ...train.alertSchedule.exhale,

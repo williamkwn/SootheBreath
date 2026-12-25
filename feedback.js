@@ -7,7 +7,7 @@
  * 2. 移除呼氣「死抿無氣孔 (TIGHT_SEAL)」錯誤提示；當鏡頭未偵測到嘴唇微縫但嘴角已噘唇收窄時視為合格呼氣。
  */
 
-import { STATES, INITIAL_GRACE_SECONDS, AppState } from './state.js';
+import { STATES, INITIAL_GRACE_SECONDS, AppState, isSelfPacedInteractiveMode } from './state.js';
 import { dom } from './dom.js';
 import { getHighestPriorityAlert } from './scoring.js';
 
@@ -169,6 +169,17 @@ export function evaluateStickyPriorityFeedback(hasFaceAndPose) {
   }
 
   const topAlert = getHighestPriorityAlert();
+
+  // v10.4: 自主節奏互動模式待機狀態 (>8s 未呼氣)：除聳肩外顯示溫和自主提示，不進行跨階段催促
+  if (isSelfPacedInteractiveMode() && train.selfPaced && train.selfPaced.isIdlePaused) {
+    if (topAlert && topAlert.key === 'shoulder') {
+      const msgCfg = resolveFeedbackMessage(topAlert);
+      updateFeedbackBannerAndSpeech(msgCfg.priority, msgCfg.bannerMsg);
+    } else {
+      updateFeedbackBannerAndSpeech(4, "🌿 自主節奏練習中：請按個人步調閉口鼻吸，再噘唇慢慢吹氣");
+    }
+    return;
+  }
 
   if (topAlert) {
     const msgCfg = resolveFeedbackMessage(topAlert);

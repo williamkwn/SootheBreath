@@ -86,7 +86,7 @@ export function saveCurrentCalibrationSettings() {
   });
 
   const snapshot = {
-    version: 'v10.3',
+    version: 'v10.4',
     savedAt: new Date().toLocaleString('zh-HK'),
     calibration: savedCalib,
     stepSource: { ...(cal.stepSource || { 1: 'default', 2: 'default', 3: 'default', 4: 'default', 5: 'default' }) },
@@ -115,6 +115,7 @@ export function loadSavedCalibrationSettings(applyToActiveState = true) {
   if (!snapshot) {
     try {
       const raw = localStorage.getItem(LAST_CALIB_STORAGE_KEY) ||
+        localStorage.getItem('soothebreath_saved_calib_v10_3') ||
         localStorage.getItem('soothebreath_saved_calib_v10_2') ||
         localStorage.getItem('soothebreath_saved_calib_v10_1');
       if (raw) {

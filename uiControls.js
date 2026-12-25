@@ -3,7 +3,7 @@
  * 狀態機視圖切換、臨床調試面板與全域 UI 事件監聽器 (含上次校準設定快速續練、免鏡頭直接進入訓練、人聲靜音與互動引導解耦)
  */
 
-import { STATES, DEFAULT_THRESHOLDS, THRESHOLDS, AppState } from './state.js';
+import { STATES, DEFAULT_THRESHOLDS, THRESHOLDS, AppState, isSelfPacedInteractiveMode } from './state.js';
 import { dom, showToast } from './dom.js';
 import { stopCamera } from './camera.js';
 import { toggleMicAirflow, stopMicAirflow } from './airflow.js';
@@ -113,8 +113,15 @@ export function updateDebugReadouts() {
   dom.dbgDeye.textContent = m.dEye.toFixed(3);
   if (dom.dbgTilt) dom.dbgTilt.textContent = m.shoulderTilt.toFixed(3);
   if (dom.dbgRr) {
-    const rrLabel = AppState.training.pctRr === null ? '統計中' : `${AppState.training.pctRr}%`;
-    dom.dbgRr.textContent = `${AppState.training.avgRR.toFixed(1)} BPM (${rrLabel})`;
+    if (isSelfPacedInteractiveMode()) {
+      const sp = AppState.training.selfPaced || {};
+      const rrTxt = AppState.training.cyclesHistory.length > 0 ? `${AppState.training.avgRR.toFixed(1)} BPM` : '--';
+      const ieTxt = typeof sp.meanIe === 'number' ? `1:${sp.meanIe.toFixed(1)}` : '--';
+      dom.dbgRr.textContent = `${rrTxt} (自主 I:E ${ieTxt})`;
+    } else {
+      const rrLabel = AppState.training.pctRr === null ? '統計中' : `${AppState.training.pctRr}%`;
+      dom.dbgRr.textContent = `${AppState.training.avgRR.toFixed(1)} BPM (${rrLabel})`;
+    }
   }
   if (dom.dbgLatch) {
     const sched = AppState.training.alertSchedule;
@@ -169,15 +176,20 @@ export function updatePacingCalculationsUI() {
 }
 
 /**
- * v10.1: 啟用互動模式（屬於「呼吸引導顯示模式 displayMode」，保留當前「相機顯示模式 privacyMode」不變）
+ * v10.4: 啟用獨立自主節奏互動模式（於訓練畫面中與節奏引導模式嚴格隔離，不可互換）
  */
 export function activateInteractiveMode(subObject = AppState.interactiveObject || 'pinwheel') {
+  if (AppState.currentState === STATES.TRAINING && AppState.sessionMode === 'guided') {
+    showToast("🔒 訓練進行中不可切換至自主互動模式，請返回主畫面重新選擇");
+    return;
+  }
   if (AppState.displayMode !== 'interactive') {
     AppState.lastNonInteractiveDisplayMode = AppState.displayMode;
   }
   if (AppState.privacyMode === 'interactive') {
     AppState.privacyMode = AppState.lastNonInteractivePrivacyMode || 'privacy_mesh';
   }
+  AppState.sessionMode = 'interactive';
   AppState.displayMode = 'interactive';
   AppState.interactiveObject = subObject;
   applyPrivacyModeStyles();
@@ -260,9 +272,10 @@ export function setupEventListeners() {
     });
   }
 
-  // 5. 呼吸引導顯示模式：氣球模式 vs 真人示範 (男性 / 女性) vs 互動模式 (風車 / 蒲公英)
+  // 5. 呼吸引導顯示模式：節奏引導（氣球 / 真人示範）vs 獨立自主互動模式（風車 / 蒲公英）
   if (dom.btnPacerBalloon) {
     dom.btnPacerBalloon.addEventListener('click', () => {
+      AppState.sessionMode = 'guided';
       AppState.displayMode = 'balloon';
       AppState.lastNonInteractiveDisplayMode = 'balloon';
       applyPrivacyModeStyles();
@@ -271,6 +284,7 @@ export function setupEventListeners() {
   }
   if (dom.btnPacerHuman) {
     dom.btnPacerHuman.addEventListener('click', () => {
+      AppState.sessionMode = 'guided';
       AppState.displayMode = 'human';
       AppState.lastNonInteractiveDisplayMode = 'human';
       applyPrivacyModeStyles();
@@ -309,9 +323,10 @@ export function setupEventListeners() {
     });
   }
 
-  // 訓練中快速切換氣球 / 男性 / 女性 / 互動模式 (保留當前相機顯示模式)
+  // 訓練中快速切換氣球 / 男性 / 女性 (v10.4: 僅限節奏引導模式內部切換，與自主互動模式嚴格隔離不可互換)
   if (dom.btnTrainBalloon) {
     dom.btnTrainBalloon.addEventListener('click', () => {
+      if (isSelfPacedInteractiveMode()) return;
       AppState.displayMode = 'balloon';
       AppState.lastNonInteractiveDisplayMode = 'balloon';
       applyPrivacyModeStyles();
@@ -321,6 +336,7 @@ export function setupEventListeners() {
   }
   if (dom.btnTrainMale) {
     dom.btnTrainMale.addEventListener('click', () => {
+      if (isSelfPacedInteractiveMode()) return;
       AppState.displayMode = 'human';
       AppState.lastNonInteractiveDisplayMode = 'human';
       AppState.humanGender = 'male';
@@ -331,6 +347,7 @@ export function setupEventListeners() {
   }
   if (dom.btnTrainFemale) {
     dom.btnTrainFemale.addEventListener('click', () => {
+      if (isSelfPacedInteractiveMode()) return;
       AppState.displayMode = 'human';
       AppState.lastNonInteractiveDisplayMode = 'human';
       AppState.humanGender = 'female';
@@ -342,7 +359,6 @@ export function setupEventListeners() {
   if (dom.btnTrainInteractive) {
     dom.btnTrainInteractive.addEventListener('click', () => {
       activateInteractiveMode(AppState.interactiveObject);
-      showToast(`🎡 已切換至互動模式（${AppState.interactiveObject === 'dandelion' ? '蒲公英' : '風車'}）`);
     });
   }
 
@@ -487,7 +503,9 @@ export function setupEventListeners() {
   if (dom.btnConfirmStart) {
     dom.btnConfirmStart.addEventListener('click', () => {
       saveCurrentCalibrationSettings();
-      speakText("個人化基準已鎖定，現在開始呼吸訓練", true, 'system');
+      if (!isSelfPacedInteractiveMode()) {
+        speakText("個人化基準已鎖定，現在開始呼吸訓練", true, 'system');
+      }
       switchViewState(STATES.TRAINING);
     });
   }
